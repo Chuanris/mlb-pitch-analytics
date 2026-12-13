@@ -2,9 +2,53 @@
 
 [![Data platform CI](https://github.com/Chuanris/mlb-pitch-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/Chuanris/mlb-pitch-analytics/actions/workflows/ci.yml)
 
-An MLB Statcast data platform and interactive research dashboard. The project takes dated pitch and game data through Python extraction, DuckDB and SQL transformations, quality checks, model evaluation, and a static React dashboard. It also includes a PostgreSQL operational store, a dbt project, Airflow orchestration, and a deployable GCS/BigQuery design.
+An end-to-end MLB Statcast platform: **1.4M+ pitches** flow through a tested Python → DuckDB/dbt medallion pipeline into pitch-quality models and a bilingual React dashboard for fantasy-baseball research.
 
-[Live dashboard](https://chuanris.github.io/mlb-pitch-analytics/) · [Engineering evidence](docs/PORTFOLIO.md) · [Operations guide](docs/OPERATIONS.md)
+**[Live dashboard](https://chuanris.github.io/mlb-pitch-analytics/)** · [Engineering evidence](docs/PORTFOLIO.md) · [Operations guide](docs/OPERATIONS.md)
+
+[![Dashboard: ranked pitcher matchups, decision rail, and expected vs. observed whiff](docs/images/dashboard-fantasy.jpg)](https://chuanris.github.io/mlb-pitch-analytics/)
+
+## At a glance
+
+- **Data:** 1,403,065 cleaned pitch rows across 4,788 games and 1,128 pitchers (2025 season through September 22, 2026), guarded by 33 SQL quality checks and an official MLB feed reconciliation.
+- **Models:** gradient-boosted whiff and hard-hit models evaluated on a fixed out-of-time test period; the calibrated whiff champion lifts ROC AUC from 0.629 to 0.795 over a smoothed baseline.
+- **Engineering:** dbt (20 data tests), Airflow 3 DAG, PostgreSQL operational store, Terraform for GCS/BigQuery, and a six-job GitHub Actions CI.
+
+**Stack:** Python · pandas · scikit-learn · DuckDB · SQL · dbt · Airflow · PostgreSQL · Terraform · GCP (GCS, BigQuery) · React · Vite
+
+## Model results
+
+Chronological split; test period June 13 – September 3, 2026. Each model is compared with a smoothed group baseline (pitch type × count × batter side) fit on the same training data.
+
+| Target | Test rows | Model | ROC AUC | Log loss | vs. baseline |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Whiff, P(whiff \| swing) | 150,945 swings | Smoothed baseline | 0.629 | 0.518 | — |
+| | | Logistic regression | 0.721 | 0.477 | −8.0% log loss |
+| | | **Calibrated HistGradientBoosting (champion)** | **0.795** | **0.422** | **−18.6% log loss** |
+| Hard hit (95+ mph) | 54,816 batted balls | Smoothed baseline | 0.574 | 0.658 | — |
+| | | Logistic regression | 0.638 | 0.636 | −3.4% log loss |
+| | | **HistGradientBoosting + pitch type + matchup (champion)** | **0.712** | **0.594** | **−9.8% log loss** |
+
+The whiff champion is Platt-calibrated (expected calibration error 0.011 on the test period). Both models use features of the pitch being scored, so they describe pitch quality after the fact and are not pre-pitch forecasts; see [Interpretation and limits](#interpretation-and-limits).
+
+## How the system fits together
+
+```mermaid
+flowchart LR
+    S["Baseball Savant Statcast"] --> X["Python extractors"]
+    C["MLB schedule and venue data"] --> X
+    X --> B["Bronze: dated Parquet and raw tables"]
+    B --> V["Silver: DuckDB pitch and game facts"]
+    V --> G["Gold: SQL analysis marts"]
+    V --> M["Pitch models and pregame K baseline"]
+    G --> J["Reviewed JSON snapshot"]
+    M --> J
+    J --> U["Static React dashboard"]
+    O["Live MLB schedule and game feeds"] --> R["Official source reconciliation"]
+    B --> R
+    V --> R
+    R --> A["Versioned audit manifest"]
+```
 
 The public dashboard is a published snapshot. Its data cutoff may differ from the local snapshot and from today's date.
 
@@ -33,32 +77,9 @@ These are dated measurements, not claims that every source, deployment, or futur
 | [DuckDB benchmark](docs/SQL_PERFORMANCE.md), September 12, 2026 | Four workloads over **1,355,356** pitch facts; 1/2/4/8-thread results matched by checksum; best measured scan and join median speedups were 1.93× and 1.95× | Warm local DuckDB runs on one machine, before the later data refresh |
 | [Data platform CI run](https://github.com/Chuanris/mlb-pitch-analytics/actions/runs/34642844311) | Six jobs passed, including Python, PostgreSQL, dbt, BigQuery target parsing, Terraform validation, and Airflow plan execution | BigQuery and Terraform checks did not run a live GCP deployment |
 
-### MLB source audit: September 9–20, 2026
+**MLB source audit (September 9–20, 2026):** the official feeds reported 159 final games, 12,110 all plays, 12,087 pitch-bearing plate appearances, and 46,843 actual pitch events. Daily Raw counts (46,843 proxy rows) matched on all 12 dates. Silver had 46,821 rows, 22 short (pitches with a null `pitch_type`), so five dates stay flagged as errors instead of being hidden. Details and limits: [source reconciliation](docs/SOURCE_RECONCILIATION.md) and the [audit manifest](evidence/mlb-source-audit/2026-09-09_2026-09-20.json).
 
-The official MLB schedule and live game feeds reported **159 final games, 12,110 all plays, 12,087 pitch-bearing plate appearances, and 46,843 actual pitch events** across these 12 dates. The versioned [audit manifest](evidence/mlb-source-audit/2026-09-09_2026-09-20.json) also records 46,843 Raw pitch-proxy rows, with daily Raw counts matching the official event totals on all 12 dates. The proxy is defined explicitly in the manifest and does not provide an independent cross-source event identifier.
-
-The implemented [source reconciler](docs/SOURCE_RECONCILIATION.md) compares the official feeds with **Silver** at game and plate-appearance grain. It passed on seven dates and reported `source_mismatch` on five. Silver had 46,821 pitch rows in the audited window, **22 fewer** than the official actual-pitch count. The missing Silver rows exist in Raw with real pitch descriptions but a null `pitch_type`; the current Silver filter excludes them. Some other null-`pitch_type` rows are automatic ball or strike events rather than actual pitches, so the filter cannot simply be removed.
-
-The audit supports count agreement between the MLB feeds and the documented Raw proxy for those dates. It does not establish event-by-event semantic equivalence, season-wide completeness, upstream correctness or immutability, or an independent audit of MLB. The manifest deliberately remains `error / audit_has_errors` because the five Silver mismatches are evidence to investigate, not results to hide.
-
-## How the system fits together
-
-```mermaid
-flowchart LR
-    S["Baseball Savant Statcast"] --> X["Python extractors"]
-    C["MLB schedule and venue data"] --> X
-    X --> B["Bronze: dated Parquet and raw tables"]
-    B --> V["Silver: DuckDB pitch and game facts"]
-    V --> G["Gold: SQL analysis marts"]
-    V --> M["Pitch models and pregame K baseline"]
-    G --> J["Reviewed JSON snapshot"]
-    M --> J
-    J --> U["Static React dashboard"]
-    O["Live MLB schedule and game feeds"] --> R["Official source reconciliation"]
-    B --> R
-    V --> R
-    R --> A["Versioned audit manifest"]
-```
+## Architecture details
 
 The Silver pitch fact is keyed by `game_pk + at_bat_number + pitch_number` and contains retained, classified pitches. Its current null-`pitch_type` exclusion is the coverage gap described above. The source-audit branch separately fetches MLB schedule and play-by-play responses, then compares their counts with the documented Raw proxy and local Silver data; it does not run as part of the normal dashboard render.
 
