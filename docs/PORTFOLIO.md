@@ -28,20 +28,20 @@ Run `.\.venv\Scripts\python.exe -m src.observability_demo` for a credential-free
 
 The Data Platform CI workflow is configured to publish the same JSON as `observability-contract-evidence` for 30 days, but cite it as a public run artifact only after the updated workflow completes successfully on GitHub.
 
-The live [MLB source reconciliation](SOURCE_RECONCILIATION.md) separately compares official schedule and play-by-play responses with DuckDB. The versioned [September 9–20 manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) checked 159 final games and 46,843 pitch events across 12 dates. Its documented Raw proxy matched daily official totals on all 12 dates, while Silver contained 46,821 rows—22 fewer—and retained five dates as errors. This is bounded count-reconciliation evidence, not proof of season-wide or semantic completeness.
+The live [MLB source reconciliation](SOURCE_RECONCILIATION.md) separately compares official schedule and play-by-play responses with DuckDB. The versioned [September 9–20 manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) checked 159 final games and 46,843 pitch events across 12 dates. Its documented Raw proxy matched daily official totals on all 12 dates. Silver holds 46,821 tracked pitches plus 22 real pitches Statcast left unclassified, which are quarantined in `silver.untracked_pitch` rather than dropped, so all 12 dates reconcile. This is bounded count-reconciliation evidence, not proof of season-wide or semantic completeness.
 
 執行 `.\.venv\Scripts\python.exe -m src.observability_demo` 可使用不需憑證的 in-memory 展示。機器可讀輸出會驗證健康日期（`pass`）、未定狀態日期（`attention`），以及 completed game 缺少同日 coverage（`error`）。這能證明已實作的分支契約，但不能證明上游來源完整。
 
 Data Platform CI 已設定將同一份 JSON 以 `observability-contract-evidence` 保存 30 天；只有更新後的 workflow 在 GitHub 成功完成，才能把它引用為公開 run artifact。
 
-即時 [MLB 來源對帳](SOURCE_RECONCILIATION.md)會另外將官方 schedule／play-by-play response 與 DuckDB 比較。版本化的 [9 月 9–20 日 manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) 在 12 天檢查 159 場 Final games 與 46,843 個 pitch events；文件定義的 Raw proxy 每日總數皆與官方一致，但 Silver 僅有 46,821 筆、少 22 筆，並保留五天為 error。這是有限期間的 count reconciliation 證據，不是整季或語意完整性的證明。
+即時 [MLB 來源對帳](SOURCE_RECONCILIATION.md)會另外將官方 schedule／play-by-play response 與 DuckDB 比較。版本化的 [9 月 9–20 日 manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) 在 12 天檢查 159 場 Final games 與 46,843 個 pitch events；文件定義的 Raw proxy 每日總數皆與官方一致，Silver 有 46,821 筆已追蹤投球，另有 22 顆 Statcast 未分類的投球隔離在 `silver.untracked_pitch` 而非丟棄，因此 12 天全部對帳通過。這是有限期間的 count reconciliation 證據，不是整季或語意完整性的證明。
 
 Published CI baseline and current local verification:
 
 - [Data platform CI run 34642844311](https://github.com/Chuanris/mlb-pitch-analytics/actions/runs/34642844311) passed all six jobs: Python/pipeline contracts, PostgreSQL integration, two dbt builds, BigQuery parse/MPP contracts, two Terraform module validations and Airflow DAG execution.
 - The [AI-assisted engineering case study](AI_WORKFLOW.md) traces an invalid workflow, environment-specific Python/Airflow failures, focused repair commits and the final six-job green run. The PR template requires human review, rejected-suggestion notes, validation evidence and claim/security checks.
 - The [SQL performance study](SQL_PERFORMANCE.md) measured four workloads over 1,355,356 pitch facts. Eight threads produced 1.930x and 1.954x median speedups for full-scan aggregation and the fact/context join; the selective query peaked at four threads and the window workload scaled only 1.165x. All cross-thread result checksums matched.
-- The self-contained dashboard snapshot was reduced from 45,673,684 to 42,985,307 bytes (5.9%) and the built HTML from 48,743,348 to 46,055,078 bytes (5.5%) without changing the 71,677-row pitch-summary grain or its calculations. Pages CI now enforces raw snapshot, built HTML, deterministic gzip-9, largest-query and row-count budgets.
+- The self-contained dashboard snapshot was reduced from 45,673,684 to 42,985,307 bytes (5.9%) and the built HTML from 48,743,348 to 46,055,078 bytes (5.5%) without changing the 71,677-row pitch-summary grain or its calculations. Pages CI now enforces raw snapshot, built HTML, deterministic gzip-9, largest-query and row-count budgets. A second, lossless encoding step on December 14, 2026 (omitting zero counts and duplicate measured-ball counts in `pitch_summary`) brought the snapshot to 38,412,131 bytes and the HTML to 41,506,922 bytes, 15.9% and 14.8% below the original, with every dashboard aggregate recomputed identically.
 - `dbt build` completed 25/25 resources: four models, one seed and 20 tests.
 - A second fixture build retained exactly nine pitch rows, proving the incremental rerun did not duplicate the latest partition.
 - Full-data dbt output matched the existing gold tables: 1,355,356 pitch rows, 13,288 pitcher/pitch-type mart rows and 56,191 count-strategy mart rows.
@@ -54,7 +54,7 @@ Published CI baseline and current local verification:
 - [Data platform CI run 34642844311](https://github.com/Chuanris/mlb-pitch-analytics/actions/runs/34642844311) 的六個 jobs 全部成功：Python／pipeline contracts、PostgreSQL integration、兩次 dbt build、BigQuery parse／MPP contracts、兩個 Terraform modules validation，以及 Airflow DAG execution。
 - [AI 輔助工程 case study](AI_WORKFLOW.md) 追蹤 invalid workflow、Python／Airflow 環境差異 failures、針對性修正 commits 與最終六個 jobs 全綠的 run；PR template 要求人工審核、被拒絕建議、驗證證據，以及 claims／security checks。
 - [SQL 效能研究](SQL_PERFORMANCE.md)對 1,355,356 筆逐球 facts 量測四類 workload。8 threads 讓 full-scan aggregation 與 fact/context join 的 median 分別改善 1.930x 與 1.954x；selective query 在 4 threads 最佳，而 window workload 只改善 1.165x。所有跨 thread 結果 checksums 都一致。
-- 自含 dashboard snapshot 從 45,673,684 降至 42,985,307 bytes（5.9%），built HTML 從 48,743,348 降至 46,055,078 bytes（5.5%），同時保留 71,677-row pitch-summary grain 與原有計算。Pages CI 現在會檢查 raw snapshot、built HTML、deterministic gzip-9、最大 query 與 row-count budgets。
+- 自含 dashboard snapshot 從 45,673,684 降至 42,985,307 bytes（5.9%），built HTML 從 48,743,348 降至 46,055,078 bytes（5.5%），同時保留 71,677-row pitch-summary grain 與原有計算。Pages CI 現在會檢查 raw snapshot、built HTML、deterministic gzip-9、最大 query 與 row-count budgets。2026 年 12 月 14 日再以無損編碼（`pitch_summary` 省略零值計數與重複的 measured-ball 計數）把 snapshot 降到 38,412,131 bytes、HTML 降到 41,506,922 bytes，比最初分別少 15.9% 與 14.8%，所有 dashboard 彙總重算結果完全相同。
 - `dbt build` 完成 25/25：四個 models、一個 seed、20 個 tests。
 - Fixture 第二次執行後仍維持九筆逐球資料，證明 incremental rerun 沒有重複最新分區。
 - 完整資料的 dbt 輸出與既有 gold 表一致：1,355,356 筆逐球、13,288 筆投手／球種 mart、56,191 筆球數策略 mart。
@@ -78,12 +78,12 @@ English:
 - Published an English-only README and bilingual engineering guides covering architecture, metric denominators, security boundaries and operations, separating verified local results from pending cloud claims.
 - Applied AI-assisted software engineering to analyze the repository, implement four data-platform capability stages and diagnose Linux CI failures; converted suggestions into human-reviewed commits and a six-job green evidence chain without inventing productivity metrics or live-cloud results.
 - Built a reproducible DuckDB SQL benchmark over 1.36M pitch facts with scans, filters, hash joins and partitioned windows; verified exact results across 1/2/4/8 threads and measured up to 1.95x median speedup while documenting non-linear scaling and cache limits.
-- Reduced a self-contained dashboard snapshot by 5.9% and its built HTML by 5.5% without changing analytical grain or metric outputs; added CI-enforced raw, gzip, query-size and row-count performance budgets.
+- Reduced a self-contained dashboard snapshot by 15.9% and its built HTML by 14.8% in two lossless steps without changing analytical grain or metric outputs; added CI-enforced raw, gzip, query-size and row-count performance budgets.
 
 繁體中文：
 
 - 實作持久化 DuckDB observability gate，涵蓋 freshness／schema／SQL 品質歷史與同日場次 coverage；區分確定性 integrity errors 與 unsettled／baseline／volume 不確定性、串接 Airflow 失敗傳遞，並以 15 項回歸測試及 in-memory demo 驗證契約。
-- 建立版本化的 MLB 官方 schedule／live-feed 稽核，以 game 與 plate-appearance grain 在 12 天檢查 159 場 Final games 與 46,843 個 pitch events；12 天的文件化 Raw proxy 都一致，並揭露 Silver 少 22 筆而不誇大完整性。
+- 建立版本化的 MLB 官方 schedule／live-feed 稽核，以 game 與 plate-appearance grain 在 12 天檢查 159 場 Final games 與 46,843 個 pitch events；12 天的文件化 Raw proxy 都一致；追查出 Silver 少的 22 筆是未分類投球，隔離計入後 12 天全部通過。
 
 - 使用 Python、DuckDB、SQL 與 dbt 建立具測試的 Medallion 分析管線，處理超過 135 萬筆 MLB Statcast 逐球資料，產出可重用的投手與球數策略 marts。
 - 實作可冪等重跑的 incremental dbt model 與 20 項 schema、商業規則及 reconciliation tests；1,355,356 筆逐球資料與兩個分析 marts 均對齊既有 gold 輸出。
@@ -94,7 +94,7 @@ English:
 - 以英文 README 與雙語工程指南說明架構、指標分母、安全邊界與維運流程，清楚區分已驗證的本機結果與尚待執行的雲端項目。
 - 使用 AI 輔助工程方法分析 repo、實作四個 data-platform capability stages 並診斷 Linux CI failures；將建議轉成經人工審核的 commits 與六個 jobs 全綠的證據鏈，不捏造 productivity metrics 或 live-cloud results。
 - 建立可重跑的 DuckDB SQL benchmark，涵蓋 136 萬筆逐球 facts 的 scan、filter、hash join 與 partitioned window；驗證 1／2／4／8 threads 的結果完全一致，量測到最高 1.95x median speedup，並記錄非線性 scaling 與 cache 限制。
-- 在不改分析 grain 或指標輸出的前提下，將自含 dashboard snapshot 縮減 5.9%、built HTML 縮減 5.5%，並加入由 CI 強制執行的 raw、gzip、query-size 與 row-count 效能預算。
+- 在不改分析 grain 或指標輸出的前提下，分兩次無損調整，將自含 dashboard snapshot 縮減 15.9%、built HTML 縮減 14.8%，並加入由 CI 強制執行的 raw、gzip、query-size 與 row-count 效能預算。
 
 ## Interview story / 面試敘事
 

@@ -47,27 +47,31 @@ Both commands are read-only against DuckDB. The single-date command writes outpu
 
 ## Dated evidence / 有日期的證據
 
-The versioned [September 9–20 audit manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) was generated at 2026-09-24 02:50 UTC from a local snapshot ending on September 22. Across 12 official dates it records:
+The versioned [September 9–20 audit manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) was regenerated on 2026-12-14 from the end-of-season local database (data through September 27) after untracked pitches were given their own Silver table. Across 12 official dates it records:
 
 - 159 official final games and 12,110 all plays.
 - 12,087 pitch-bearing plate appearances and 46,843 official pitch events.
 - 46,843 Raw pitch-proxy rows; each of the 12 daily proxy totals matched the official event total.
-- 46,821 Silver pitch rows, 22 fewer than the official count.
-- Seven `pass / source_reconciled` dates and five `error / source_mismatch` dates.
-- Local regular-season Raw and Silver snapshots of 1,408,305 and 1,403,065 rows, respectively, both ending on September 22.
+- 46,821 tracked Silver pitch rows (`silver.fact_pitch`) plus 22 untracked pitch rows (`silver.untracked_pitch`), which together equal the official count at every plate appearance.
+- `pass / source_reconciled` on all 12 dates.
+- Local regular-season Raw and Silver snapshots of 1,429,320 and 1,424,022 rows, respectively, both ending on September 27.
 
-The manifest's aggregate result is `error / audit_has_errors`. That is intentional: the artifact preserves the five Silver discrepancies while showing the narrower Raw proxy agreement. It must **not** be cited as proof of season-wide or event-semantic completeness.
+The manifest's aggregate result is `pass / source_reconciled_all_dates`. It must **not** be cited as proof of season-wide or event-semantic completeness.
 
-版本化的 [9 月 9–20 日稽核 manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) 於 2026-09-24 02:50 UTC 產生，本機快照資料至 9 月 22 日。12 個 official dates 的結果如下：
+**Untracked pitches.** Statcast occasionally records a real pitch (a ball, foul or ball in play) with no `pitch_type`. Across the 2025–2026 database there are 545 such pitches; only 2 have a release speed and none has a plate location. `silver.fact_pitch` requires a pitch type because every metric and model groups by it, so these rows are quarantined in `silver.untracked_pitch` ([sql/01b_build_untracked_pitch.sql](../sql/01b_build_untracked_pitch.sql)) instead of being dropped, and the reconciliation counts both tables. Pitch-clock violations (`automatic_ball`, `automatic_strike`) are not thrown pitches and appear in neither table. The first version of this manifest (generated 2026-09-24) predates the quarantine table and recorded the same 22 pitches as five `error` dates; it remains in git history.
+
+版本化的 [9 月 9–20 日稽核 manifest](../evidence/mlb-source-audit/2026-09-09_2026-09-20.json) 於 2026-12-14 以球季結束後的本機資料庫（資料至 9 月 27 日）重新產生，此時未追蹤投球已有獨立的 Silver 表。12 個 official dates 的結果如下：
 
 - 159 場官方 Final games 與 12,110 個全部 plays。
 - 12,087 個含投球事件的 plate appearances 與 46,843 個官方 pitch events。
 - 46,843 筆 Raw pitch-proxy rows；12 天的每日 proxy 總數都與官方 event 總數一致。
-- 46,821 筆 Silver pitch rows，比官方數少 22 筆。
-- 七天為 `pass / source_reconciled`，五天為 `error / source_mismatch`。
-- 本機 regular-season Raw 與 Silver 快照分別為 1,408,305 與 1,403,065 筆，兩者資料日期都至 9 月 22 日。
+- 46,821 筆已追蹤的 Silver pitch rows（`silver.fact_pitch`），加上 22 筆未追蹤投球（`silver.untracked_pitch`），兩者合計在每個 plate appearance 都與官方一致。
+- 12 天全部為 `pass / source_reconciled`。
+- 本機 regular-season Raw 與 Silver 快照分別為 1,429,320 與 1,424,022 筆，兩者資料日期都至 9 月 27 日。
 
-Manifest 的整體結果是 `error / audit_has_errors`。這是刻意保留的結果：artifact 同時呈現五個 Silver 差異與較窄的 Raw proxy 一致性，**不能**被引用為整季或 event-semantic completeness 的證明。
+Manifest 的整體結果是 `pass / source_reconciled_all_dates`，但**不能**被引用為整季或 event-semantic completeness 的證明。
+
+**未追蹤投球。** Statcast 偶爾會記錄一顆真實投出的球（ball、foul 或擊球進場）卻沒有 `pitch_type`。2025–2026 資料庫共有 545 顆，只有 2 顆有球速、沒有任何一顆有進壘位置。`silver.fact_pitch` 的所有指標與模型都以球種分組，因此必須有球種；這些投球改放到 `silver.untracked_pitch`（[sql/01b_build_untracked_pitch.sql](../sql/01b_build_untracked_pitch.sql)）而不是直接丟掉，對帳時兩張表一起計算。投球計時違規（`automatic_ball`、`automatic_strike`）不是實際投出的球，兩張表都不收。本 manifest 的第一版（2026-09-24 產生）早於這張表，當時把同樣 22 顆記為五天 `error`，該版本保留在 git 歷史中。
 
 ## What remains unknowable / 仍無法知道的部分
 
@@ -83,5 +87,5 @@ Manifest 的整體結果是 `error / audit_has_errors`。這是刻意保留的�
 
 ## Resume-safe wording / 安全的履歷表述
 
-- Built a versioned official MLB schedule/live-feed audit against DuckDB at game and plate-appearance grain; checked 159 final games and 46,843 pitch events across 12 dates, matched the documented Raw proxy on all 12, and surfaced a 22-row Silver gap instead of claiming season-wide completeness.
-- 建立版本化的 MLB 官方 schedule／live-feed 稽核，以 game 與 plate-appearance grain 對帳 DuckDB；在 12 天檢查 159 場 Final games 與 46,843 個 pitch events，12 天的 Raw proxy 都一致，並明確揭露 Silver 少 22 筆，而非宣稱整季完整。
+- Built a versioned official MLB schedule/live-feed audit against DuckDB at game and plate-appearance grain; checked 159 final games and 46,843 pitch events across 12 dates, matched the documented Raw proxy on all 12, and traced a 22-pitch Silver gap to unclassified Statcast pitches, which are now quarantined and counted so every date reconciles.
+- 建立版本化的 MLB 官方 schedule／live-feed 稽核，以 game 與 plate-appearance grain 對帳 DuckDB；在 12 天檢查 159 場 Final games 與 46,843 個 pitch events，12 天的 Raw proxy 都一致；並追查出 Silver 少的 22 筆是 Statcast 未分類的投球，改為隔離計入後 12 天全部對帳通過。

@@ -136,6 +136,35 @@ class MlbSourceAuditTests(unittest.TestCase):
         )
         self.assertEqual(failing_day["local_layers"]["raw_null_pitch_type_rows"], 1)
 
+    def test_quarantined_untracked_pitch_reconciles_the_range(self):
+        self.connection.execute("""
+            CREATE TABLE silver.untracked_pitch (
+                game_pk BIGINT,
+                game_date DATE,
+                at_bat_number INTEGER
+            )
+        """)
+        self.connection.execute(
+            "INSERT INTO silver.untracked_pitch VALUES (2002, DATE '2025-04-03', 2)"
+        )
+
+        audit = build_audit(
+            self.connection,
+            self.start,
+            self.end,
+            fetch_json=self.fetcher,
+            now=self.now,
+        )
+
+        self.assertEqual(audit["status"], "pass")
+        self.assertEqual(audit["assessment"], "source_reconciled_all_dates")
+        summary = audit["summary"]
+        self.assertEqual(summary["silver_pitch_rows"], 5)
+        self.assertEqual(summary["silver_untracked_pitch_rows"], 1)
+        self.assertEqual(summary["silver_minus_official_pitch_events"], -1)
+        self.assertEqual(summary["silver_accounted_minus_official_pitch_events"], 0)
+        self.assertEqual(audit["dates"][1]["local_layers"]["silver_untracked_pitch_rows"], 1)
+
     def test_range_and_summary_contract_is_explicit(self):
         with self.assertRaisesRegex(ValueError, "start_date must not be after end_date"):
             build_audit(
@@ -216,8 +245,8 @@ class VersionedMlbSourceAuditTests(unittest.TestCase):
         summary = audit["summary"]
 
         self.assertEqual(audit["schema_version"], 1)
-        self.assertEqual(audit["status"], "error")
-        self.assertEqual(audit["assessment"], "audit_has_errors")
+        self.assertEqual(audit["status"], "pass")
+        self.assertEqual(audit["assessment"], "source_reconciled_all_dates")
         self.assertEqual(len(rows), 12)
         self.assertEqual(rows[0]["official_date"], "2026-09-09")
         self.assertEqual(rows[-1]["official_date"], "2026-09-20")
@@ -256,19 +285,21 @@ class VersionedMlbSourceAuditTests(unittest.TestCase):
         self.assertEqual(summary["official_pitch_events"], 46_843)
         self.assertEqual(summary["raw_pitch_proxy_rows"], 46_843)
         self.assertEqual(summary["silver_pitch_rows"], 46_821)
+        self.assertEqual(summary["silver_untracked_pitch_rows"], 22)
+        self.assertEqual(summary["silver_accounted_minus_official_pitch_events"], 0)
         self.assertEqual(summary["raw_matching_dates"], 12)
-        self.assertEqual(summary["source_reconciled_dates"], 7)
+        self.assertEqual(summary["source_reconciled_dates"], 12)
         self.assertIn("does not prove", audit["claim"]["limits"])
         self.assertEqual(audit["local_snapshot"], {
             "bronze.raw_statcast": {
                 "min_game_date": "2025-03-18",
-                "max_game_date": "2026-09-22",
-                "rows": 1_408_305,
+                "max_game_date": "2026-09-27",
+                "rows": 1_429_320,
             },
             "silver.fact_pitch": {
                 "min_game_date": "2025-03-18",
-                "max_game_date": "2026-09-22",
-                "rows": 1_403_065,
+                "max_game_date": "2026-09-27",
+                "rows": 1_424_022,
             },
         })
 

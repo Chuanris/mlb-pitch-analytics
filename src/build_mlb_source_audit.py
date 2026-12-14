@@ -11,6 +11,7 @@ import duckdb
 
 from src.common import load_config, project_path
 from src.reconcile_mlb_source import (
+    table_exists,
     SourceUnavailableError,
     fetch_json as fetch_official_json,
     reconcile_date,
@@ -51,6 +52,13 @@ def _local_layer_metrics(connection, day: date) -> dict:
         FROM silver.fact_pitch
         WHERE CAST(game_date AS DATE) = ?
     """, [day]).fetchone()
+    untracked = 0
+    if table_exists(connection, "silver", "untracked_pitch"):
+        untracked = connection.execute("""
+            SELECT COUNT(*)
+            FROM silver.untracked_pitch
+            WHERE CAST(game_date AS DATE) = ?
+        """, [day]).fetchone()[0]
     return {
         "raw_games": int(raw[0]),
         "raw_regular_season_rows": int(raw[1]),
@@ -58,6 +66,7 @@ def _local_layer_metrics(connection, day: date) -> dict:
         "raw_null_pitch_type_rows": int(raw[3]),
         "silver_pitch_games": int(silver[0]),
         "silver_pitch_rows": int(silver[1]),
+        "silver_untracked_pitch_rows": int(untracked),
     }
 
 
@@ -169,11 +178,12 @@ def build_audit(
         return sum(int(row["metrics"].get(name, 0) or 0) for row in daily_results)
 
     def layer_total(name: str) -> int:
-        return sum(int(row["local_layers"][name]) for row in daily_results)
+        return sum(int(row["local_layers"].get(name, 0)) for row in daily_results)
 
     official_pitch_events = metric_total("official_pitch_events")
     raw_pitch_rows = layer_total("raw_pitch_proxy_rows")
     silver_pitch_rows = layer_total("silver_pitch_rows")
+    silver_untracked_rows = layer_total("silver_untracked_pitch_rows")
     summary = {
         "dates_checked": len(daily_results),
         "status_counts": {
@@ -190,6 +200,10 @@ def build_audit(
         "raw_minus_official_pitch_events": raw_pitch_rows - official_pitch_events,
         "silver_minus_official_pitch_events": (
             silver_pitch_rows - official_pitch_events
+        ),
+        "silver_untracked_pitch_rows": silver_untracked_rows,
+        "silver_accounted_minus_official_pitch_events": (
+            silver_pitch_rows + silver_untracked_rows - official_pitch_events
         ),
         "raw_matching_dates": sum(
             row["raw_matches_official_pitch_events"] is True
@@ -240,7 +254,9 @@ def build_audit(
                 "has no independent cross-source event identifier."
             ),
             "silver": (
-                "silver.fact_pitch rows compared with official feeds by game_pk, "
+                "silver.fact_pitch rows plus silver.untracked_pitch rows (real pitches "
+                "Statcast left without a pitch classification, quarantined from the "
+                "analytics fact table) compared with official feeds by game_pk, "
                 "game_date and at_bat_number."
             ),
         },

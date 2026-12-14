@@ -49,3 +49,27 @@ test('sparse missing-velocity counts preserve the measured velocity denominator'
   assert.equal(pitchLabAnalysis(sparse,[]).pitcherRows[0].avg_velocity,95);
   assert.equal(pitchLabAnalysis(sparse,[]).velocityWhiffRows[0].avg_velocity,95);
 });
+
+test('compacted pitch_summary rows (zero counts and equal measured balls omitted) give identical results', () => {
+  const full = [
+    {pitcher_id:7,pitcher_name:'C',pitcher_team:'AAA',pitch_name:'Sinker',pitch_family:'Fastball',season:2026,count_state:'Even',
+      pitch_count:9,swing_count:0,whiff_count:0,in_zone_count:4,chase_count:0,batted_ball_count:2,
+      measured_batted_ball_count:2,hard_hit_count:0,velocity_total:846,missing_velocity_count:0,
+      first_game_date:'2026-05-01',last_game_date:'2026-05-02'},
+    {pitcher_id:7,pitcher_name:'C',pitcher_team:'AAA',pitch_name:'Sinker',pitch_family:'Fastball',season:2026,count_state:'Two Strikes',
+      pitch_count:6,swing_count:3,whiff_count:1,in_zone_count:2,chase_count:1,batted_ball_count:1,
+      measured_batted_ball_count:0,hard_hit_count:0,velocity_total:470,missing_velocity_count:1,
+      first_game_date:'2026-05-01',last_game_date:'2026-05-03'},
+  ];
+  const compacted = [
+    {pitcher_id:7,pitcher_name:'C',pitcher_team:'AAA',pitch_name:'Sinker',pitch_family:'Fastball',season:2026,count_state:'Even',
+      pitch_count:9,in_zone_count:4,batted_ball_count:2,velocity_total:846,
+      first_game_date:'2026-05-01',last_game_date:'2026-05-02'},
+    {pitcher_id:7,pitcher_name:'C',pitcher_team:'AAA',pitch_name:'Sinker',pitch_family:'Fastball',season:2026,count_state:'Two Strikes',
+      pitch_count:6,swing_count:3,whiff_count:1,in_zone_count:2,chase_count:1,batted_ball_count:1,
+      measured_batted_ball_count:0,velocity_total:470,missing_velocity_count:1,
+      first_game_date:'2026-05-01',last_game_date:'2026-05-03'},
+  ];
+  assert.deepEqual(summarizePitches(compacted), summarizePitches(full));
+  assert.deepEqual(pitchLabAnalysis(compacted, []), pitchLabAnalysis(full, []));
+});

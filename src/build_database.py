@@ -139,6 +139,7 @@ def main() -> None:
         sql_dir = project_path("sql")
         execute_sql_file(connection, sql_dir / "00_build_game_context.sql")
         execute_sql_file(connection, sql_dir / "01_build_silver.sql")
+        execute_sql_file(connection, sql_dir / "01b_build_untracked_pitch.sql")
         execute_sql_file(connection, sql_dir / "02_build_gold.sql")
         connection.execute(
             "CREATE OR REPLACE TABLE metadata.dataset_version AS "

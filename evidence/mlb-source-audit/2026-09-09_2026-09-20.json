@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-09-24T02:50:29.174437+00:00",
-  "status": "error",
-  "assessment": "audit_has_errors",
+  "generated_at_utc": "2026-12-14T06:39:03.747436+00:00",
+  "status": "pass",
+  "assessment": "source_reconciled_all_dates",
   "scope": {
     "start_date": "2026-09-09",
     "end_date": "2026-09-20",
@@ -12,13 +12,13 @@
   "local_snapshot": {
     "bronze.raw_statcast": {
       "min_game_date": "2025-03-18",
-      "max_game_date": "2026-09-22",
-      "rows": 1408305
+      "max_game_date": "2026-09-27",
+      "rows": 1429320
     },
     "silver.fact_pitch": {
       "min_game_date": "2025-03-18",
-      "max_game_date": "2026-09-22",
-      "rows": 1403065
+      "max_game_date": "2026-09-27",
+      "rows": 1424022
     }
   },
   "claim": {
@@ -28,14 +28,14 @@
   "method": {
     "official": "Regular-season Final games from the MLB schedule, then isPitch=true events grouped by game_pk and at_bat_number from each live feed.",
     "raw_pitch_proxy": "Regular-season bronze.raw_statcast rows with a non-null description other than automatic_ball or automatic_strike; this operational proxy has no independent cross-source event identifier.",
-    "silver": "silver.fact_pitch rows compared with official feeds by game_pk, game_date and at_bat_number."
+    "silver": "silver.fact_pitch rows plus silver.untracked_pitch rows (real pitches Statcast left without a pitch classification, quarantined from the analytics fact table) compared with official feeds by game_pk, game_date and at_bat_number."
   },
   "summary": {
     "dates_checked": 12,
     "status_counts": {
-      "pass": 7,
+      "pass": 12,
       "attention": 0,
-      "error": 5
+      "error": 0
     },
     "official_final_games": 159,
     "official_plate_appearances": 12110,
@@ -45,14 +45,16 @@
     "silver_pitch_rows": 46821,
     "raw_minus_official_pitch_events": 0,
     "silver_minus_official_pitch_events": -22,
+    "silver_untracked_pitch_rows": 22,
+    "silver_accounted_minus_official_pitch_events": 0,
     "raw_matching_dates": 12,
     "raw_mismatch_dates": 0,
-    "source_reconciled_dates": 7
+    "source_reconciled_dates": 12
   },
   "dates": [
     {
       "official_date": "2026-09-09",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -69,7 +71,9 @@
         "official_pitch_plate_appearances": 1123,
         "local_pitch_plate_appearances": 1123,
         "official_pitch_events": 4380,
-        "local_pitch_rows": 4380
+        "local_pitch_rows": 4380,
+        "local_tracked_pitch_rows": 4380,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 15,
@@ -77,7 +81,8 @@
         "raw_pitch_proxy_rows": 4380,
         "raw_null_pitch_type_rows": 2,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4380
+        "silver_pitch_rows": 4380,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -85,27 +90,27 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-09&endDate=2026-09-09",
         "schedule_sha256": "d8791ec394ec358f988c11b69f3d59748c7863606147bdb394eb3d0677378315",
         "game_feed_sha256": {
-          "823090": "a7a91f110f855f5144fe27a1dcfb7f616082170fa033f596c48bebe32b523a39",
-          "823172": "ad55beb9f31ba642efcb4836bf413657cc7acff587dfa57461d32bad2640f9d4",
-          "823251": "2ab4eded2e5772d28dd69e906550fced064362053a0f89253229cfb42802ab4f",
-          "823416": "6f6041d6abe5b7412bb3069c43f743ca1e026a952c47dd98f43591eb3513d227",
-          "823497": "6db287716b370bf2481e82640553355f8b33c53baa9efadeb9745bc8faa25eed",
-          "823739": "72a0f490921c248ae11c1c4c8277711e95861ab2d8ada63f8fc64ff167ab2249",
-          "823818": "bca2a37c3a50d88d3f35abf0522068e742a41c18bbc3a2dad588792999e21b16",
-          "823900": "f772a6f725d846d725bb8eed87c1752eeb62680cec207e4c30aa25b758f62268",
-          "824064": "4a36f6ad53bba40e8fdd0d6a9da6ca9f2cc71927cc0f756fd07e993b8184a4d9",
-          "824226": "d800893290eb385de680c35a4f1ae30b3f15674df3e7b980596ecd40e9848687",
-          "824549": "44d3747c98ab37465bbd81c755dd068160fd14469863f000e99afa1655db8ebe",
-          "824713": "61aa786ad4f90161ce550946158fd1816caa19c9dc97ceefc37db8508de18a37",
-          "824791": "c22e331f97ebcec21c1543448a6f856dee183c3e784d98809d6ea40733b350c1",
-          "824871": "c0c9bedfc5d860de3b64366daff2c394f9d1aafeee12dde63f31343738651483",
-          "824956": "04f02f982ca63f1a4c80f201143114474ecdeff11aca5ddf53c376c9696ee4ee"
+          "823090": "97439ff30c286785ef95ea02fd57c5040742236de4f77f73965dc0fbb576a5dc",
+          "823172": "7f3bbef3aaa26c188353bdfd0e025503e38ca03113d0ee6ba9cf4fca659ec12c",
+          "823251": "1662df8e6e512b5857f82cf07de6a2c9641bd14ee513237f6544814d75d8a161",
+          "823416": "aa1885341a671c9f2a4f8e7a8e78169483a47a0fcce807a347d8ae5e947fa8af",
+          "823497": "4631f13a753f31e8e5be2d8aa000d0d6e61934efc2ee6026d8ae1748371fde6c",
+          "823739": "13b6e4fab3ce54af2fad879b2da4779ff59f2e9ffbd494c8693b9839f4cff62d",
+          "823818": "d0ed608d8673cd8d920f9b138490a80a5d34aa21466bb09eefa49e7a7a2dcd49",
+          "823900": "a77cc305ccb82db190ef73dff26f5a5f7f2235ca27a83e25782c27edabe7ac5e",
+          "824064": "2883ebf35b9e172252e83a03ec58a2a46aed90300a89288e8432ecc460a658ee",
+          "824226": "a0ef7a73b57cedab3c9386df3f844ef01f69704e59ca37919740686549ee2a2b",
+          "824549": "88e50b2001c9c6d360c6555176e50c448f23c764075f768aca72aaf1d6f5260b",
+          "824713": "8db2947c82a7a0510cb8630df691e2d7abccb8ff5ae9c639004622fd060f8a28",
+          "824791": "ed3d2c60cf7a6925a207bcfc150847dbc54a6c41da0da556d0e59a4d644bce1e",
+          "824871": "a092888655caf50eecc656a9023206852b2af4ae27262c7f3f86acc6ec312294",
+          "824956": "f600c2f98af4bea397313d54c116854d0406e01dca54e28419661ae509b7b03e"
         }
       }
     },
     {
       "official_date": "2026-09-10",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -122,7 +127,9 @@
         "official_pitch_plate_appearances": 339,
         "local_pitch_plate_appearances": 339,
         "official_pitch_events": 1335,
-        "local_pitch_rows": 1335
+        "local_pitch_rows": 1335,
+        "local_tracked_pitch_rows": 1335,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 5,
@@ -130,7 +137,8 @@
         "raw_pitch_proxy_rows": 1335,
         "raw_null_pitch_type_rows": 7,
         "silver_pitch_games": 5,
-        "silver_pitch_rows": 1335
+        "silver_pitch_rows": 1335,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -138,22 +146,22 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-10&endDate=2026-09-10",
         "schedule_sha256": "4eacf2ae07da8cc82fe7d38d62438835047be65b0f0c911be665273e8065c092",
         "game_feed_sha256": {
-          "823088": "c1fc33adbd6381e0541eecef24f40d8daa70bd3d4132f4c650fd52c09842ead7",
-          "823413": "8e91c101b80330bc0a8389b3922323cf8cd8f44c141243bb34439a3f9c6d6224",
-          "823499": "dd8efe00ba930e205a495198ed4f6136969f298d195ba1be8cfe2ecbf423ef96",
-          "824550": "0696d238bfa9ed167278d260a0b1e6d107ac5c8c2f9cf9c4d80846c2c3b25906",
-          "824872": "9a46d764a53a0bed6dd0cd50897a09def8d9852bc7fb6ef2a9540475c2690b4f"
+          "823088": "1f856a0f52debc289501f2773e87f6a212561475008a89fe9c8583f14731ef8c",
+          "823413": "2f355043f0d9f9f4361ad001472340926f8937214fe687cfa9cfb1f4357af504",
+          "823499": "a7dbd732397f0dd9486096f7631720b321da68cd2f72e759c28c96a8645ea2f2",
+          "824550": "c365c989d97dc3d538c8f223b0cbd68c99008acad69e8e073089e3944b8ce64e",
+          "824872": "81142871df9afa7ccd53eb11e6dcb60b3969c0d511938723fcabee3f882efae5"
         }
       }
     },
     {
       "official_date": "2026-09-11",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
-      "status": "error",
-      "assessment": "source_mismatch",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
+      "status": "pass",
+      "assessment": "source_reconciled",
       "source_reconciliation": {
-        "status": "error",
-        "assessment": "source_mismatch"
+        "status": "pass",
+        "assessment": "source_reconciled"
       },
       "metrics": {
         "official_final_games": 15,
@@ -165,7 +173,9 @@
         "official_pitch_plate_appearances": 1160,
         "local_pitch_plate_appearances": 1160,
         "official_pitch_events": 4416,
-        "local_pitch_rows": 4414
+        "local_pitch_rows": 4416,
+        "local_tracked_pitch_rows": 4414,
+        "local_untracked_pitch_rows": 2
       },
       "local_layers": {
         "raw_games": 15,
@@ -173,50 +183,36 @@
         "raw_pitch_proxy_rows": 4416,
         "raw_null_pitch_type_rows": 19,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4414
+        "silver_pitch_rows": 4414,
+        "silver_untracked_pitch_rows": 2
       },
       "raw_matches_official_pitch_events": true,
-      "mismatches": {
-        "plate_appearance_pitch_counts": [
-          {
-            "game_pk": 823736,
-            "at_bat_number": 68,
-            "official": 5,
-            "local": 4
-          },
-          {
-            "game_pk": 823736,
-            "at_bat_number": 78,
-            "official": 3,
-            "local": 2
-          }
-        ]
-      },
+      "mismatches": {},
       "sources": {
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-11&endDate=2026-09-11",
         "schedule_sha256": "9e61bef0b17d29f77a27f8922f937a50d504321da53dfe046ca164de76c270e4",
         "game_feed_sha256": {
-          "822684": "8dda9a34bb9683a9c972ed131d80d920f303afaec26f1798819fb089152d268d",
-          "822767": "0eeadf7611abd59835a8a508db2eb3c3e02608d8eb2ba6e0c42d6ca31d19a909",
-          "822930": "964605a23c5215834f44f70906361b482c466055994c95aa9d24368ab43f822e",
-          "823012": "1507cf259c8c6983bc9e408e0505e502ed5e08b6287dbf0d0e597bf0b9a91c90",
-          "823173": "337675b92a585dad25cd102bd453384ff9d73ddc2c96b8c01768f6bbe2d81219",
-          "823498": "b0942fc23f0fcd239ff474320f6ff7273704e9e7d8fdd7d4a61bc4a260c48118",
-          "823659": "213a86c61c3b54e18370cdab38677bd88ded3fff282d014baa59152b9469fdbc",
-          "823736": "5d0b30e3b3a4834611c2521d9cda86be15e9609913a849ea8d63c20633857c9b",
-          "823817": "c0cc787b0ce77f3453882de081d801149d4ef49650bc7da198e2b173d8c60cdc",
-          "824227": "12e5e364fa211a868bb4bcc6dd25d615df741643ee836ad55cce3b6e993f65d3",
-          "824631": "a2d0caf76e8cdd5faa20df6399df05b25badb762b3e149e498d00ca179ab57b0",
-          "824711": "4e0e9a7a94c3e5b09c78e903dcb01be861fa8991e983918e63955ef420259f8b",
-          "824873": "c54a54a9400680ad3b64fcc1de53dcaeab06e5a0ae557475a934e816d1057a31",
-          "824954": "be4c4e25806c2ab0a29ab7937eee5a3c5eec26edb8faa67d43faeab86273ee1c",
-          "825036": "5108c6324e46a3e3c778dda02ed82655ff9b968d28ea776c03da325800606687"
+          "822684": "ce7198fdf486de16c67d63413b7f6e9947feb6b64a62b0389604d7cbe5083f9b",
+          "822767": "b308766a146c30a32e4e509e3eacaf95b96b7e608bd9a44bd623d9ec41db9a21",
+          "822930": "8dcdd2a97edf00a7d002daa238dbe52d7e9b6d4b24196c1b643abdea047f8dac",
+          "823012": "6a37c13a20fefedb355470e8020187a6c77e61871f8af026818c911953f0b20d",
+          "823173": "b786e756349753ec64c0514a6f29a6e7b7493c7b6470b4d5ca46accc306174f3",
+          "823498": "b2250961821db4381cd81c333ad1c2b6bf40b9451874e5e74be5e9e2e3db661c",
+          "823659": "f3689b22f06ef3b2a7ccdf054a1cd735d4a6ac2b40fb8e57c5e3da74a477397b",
+          "823736": "80b7b03486587ab18d40cac80858338d670ce2229598ddd818492d6e5efed621",
+          "823817": "229c7b98793589110914786617e20d02fe8c2ffed08021da5375a7cfc839b3ee",
+          "824227": "10600541e87fc6211ea1b3807f87e698a23ec6ef5d12ea7f84efbc0ef3c65649",
+          "824631": "aa2e42dc616a9fa1a5dc7da6e3a1a475fdffb429038b3439d0d2784ade902a3c",
+          "824711": "4be0a45289b6f371fa52e5f9f70fd977c9db913f4240de030379b6ca2cbb6f14",
+          "824873": "63689997265414c51f14db0984d76e63deb9a37533cedffd6ceab26f3a98b204",
+          "824954": "38a9a0b5c5b839d19e5649f185c97a4824f2d0c99416510e291323a8f06f5195",
+          "825036": "286cc887167e77507366382b292399832b331232d7d1d78aa914637f3d4f566d"
         }
       }
     },
     {
       "official_date": "2026-09-12",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -233,7 +229,9 @@
         "official_pitch_plate_appearances": 1173,
         "local_pitch_plate_appearances": 1173,
         "official_pitch_events": 4410,
-        "local_pitch_rows": 4410
+        "local_pitch_rows": 4410,
+        "local_tracked_pitch_rows": 4410,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 15,
@@ -241,7 +239,8 @@
         "raw_pitch_proxy_rows": 4410,
         "raw_null_pitch_type_rows": 22,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4410
+        "silver_pitch_rows": 4410,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -249,32 +248,32 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-12&endDate=2026-09-12",
         "schedule_sha256": "b2129ec106cd5c3c0092fc518bdabc1155286d8aa1ee58c12cfec95b131801b5",
         "game_feed_sha256": {
-          "822685": "7693f6134bab8afc3a393529d90c22635793a435380430644ae1ad3b3e3a1d63",
-          "822768": "6a651e05c3f4da4a8b16ab823fcb2e76c764ca8698cce33a2b5260b9f949c1b7",
-          "822927": "792c4dfa6464e9844c864a4eaf577c0764c3ade9af083b228f33295e9ccc7cb5",
-          "823009": "ebcf533524707ddc72794b54463c72e4ef0b58c3f8c5a929916f69287fdb0009",
-          "823170": "610d8dcd3b731470f5a9b17084e003d471864604baa56a40fd1bdc69af91dec5",
-          "823496": "dab66215707007da26aeca517f6666d1057d73117c3eb45e0beebdf1a56818fb",
-          "823657": "d84a5c7e125e764c7046ce10761479ad66d3ca61d40e0185bea68993f3e76bda",
-          "823737": "07d7aa22aa18f26a77fb0a63dab7873209da34553d1a76ae3ce69ac5b9f4fc5c",
-          "823819": "26479daf1053dadc997575765a33b7e6734c29dfda59392f5e202f7ef96ab35d",
-          "824224": "bad6fd13706766942d7bbb87d22b85428dc206c83d680bd02be829d0d37e4a64",
-          "824630": "515c6c52a968855fec71dd710f92d99558ed1c50fc57ddd05cbdce1257653e3c",
-          "824712": "7025517fef6445a39f52061feec829eb785dc0bb179671b48459a2ee71365a7c",
-          "824870": "422c81b2cd82fda147c5e3d3e510f0767b105eff9a160e988f51a7d513b6aa34",
-          "824955": "cbebd8f904e4ac3b50ee935fc815f9934d2089a94b5172565ccf82add091d66c",
-          "825035": "e88af92991131db90cffff64f988b21b022bd57fa9c8f7e050a88b7e765db11e"
+          "822685": "46cf7baa189a21941995f3f2cfc20580b0ac03f6ffd5cb05111004a85acfca03",
+          "822768": "01976bc6ae9367f8f3e5c26327df691bf52af1d3615ade2f5f2d57a1c0610a95",
+          "822927": "1555a2985f8b1e47be85173e19dd2661317262003bde4e4b7dbc4ac10f904287",
+          "823009": "78b65d53f5500755c9d98add3a2a2b6317629f8b737e032776af97c24e4bfa2a",
+          "823170": "05e8b53fb175937d9bd8d10a8f3206005235e349351398613348fcad4c545676",
+          "823496": "01c4849aabf01d885fbad49d7b623e6481733d749335f1749c24c4c70843e8f1",
+          "823657": "085fe3d603abec2ced25d24959b570616105ac5188e33266225e574e8bb5ba3e",
+          "823737": "3d258d983973726c81579fb6ff72ae537e32d9f6b314e60eb5ff40b39ca0f623",
+          "823819": "b8244f0b72273c5ea25c6f48c4831fa81fa8a4c1a5cfa3e94797e15978086776",
+          "824224": "554bbf8e61cb6f369f6571c3d299d79a30b0f58005bc5473d57a86c5cf89db51",
+          "824630": "3ec574d898e1cae6780b03ab0640efd65611575d1c882677077e18e2cc3af524",
+          "824712": "d09f65d0051158c1a2bd80b13ac94f260ad4a5b47fe6c58221bf6125c86db2bf",
+          "824870": "5b5a833e2d0655bdd1283c2c9afa6e2bcc3fee4d556d37005edab3f45dbe4380",
+          "824955": "7392c281dc201ee3f08050efb37f1beca8cb2a0492b369e9a072c7944198a7a3",
+          "825035": "5627a5804a040901de4073329884d2b065df187a83d7d1a19d2d4204da98e864"
         }
       }
     },
     {
       "official_date": "2026-09-13",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
-      "status": "error",
-      "assessment": "source_mismatch",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
+      "status": "pass",
+      "assessment": "source_reconciled",
       "source_reconciliation": {
-        "status": "error",
-        "assessment": "source_mismatch"
+        "status": "pass",
+        "assessment": "source_reconciled"
       },
       "metrics": {
         "official_final_games": 15,
@@ -284,9 +283,11 @@
         "play_by_play_games_skipped": 0,
         "official_plate_appearances": 1133,
         "official_pitch_plate_appearances": 1132,
-        "local_pitch_plate_appearances": 1130,
+        "local_pitch_plate_appearances": 1132,
         "official_pitch_events": 4419,
-        "local_pitch_rows": 4402
+        "local_pitch_rows": 4419,
+        "local_tracked_pitch_rows": 4402,
+        "local_untracked_pitch_rows": 17
       },
       "local_layers": {
         "raw_games": 15,
@@ -294,54 +295,36 @@
         "raw_pitch_proxy_rows": 4419,
         "raw_null_pitch_type_rows": 24,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4402
+        "silver_pitch_rows": 4402,
+        "silver_untracked_pitch_rows": 17
       },
       "raw_matches_official_pitch_events": true,
-      "mismatches": {
-        "missing_plate_appearances": [
-          {
-            "game_pk": 824952,
-            "at_bat_number": 22
-          },
-          {
-            "game_pk": 824952,
-            "at_bat_number": 23
-          }
-        ],
-        "plate_appearance_pitch_counts": [
-          {
-            "game_pk": 824952,
-            "at_bat_number": 21,
-            "official": 3,
-            "local": 1
-          }
-        ]
-      },
+      "mismatches": {},
       "sources": {
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-13&endDate=2026-09-13",
         "schedule_sha256": "19546c353227a39bff87a3eed75088d33e7c6f7367453e02c173b1441dc0179f",
         "game_feed_sha256": {
-          "822682": "d509abb34c5599e354dd69e91da815241e3b18942a7d12af2fdbfd4d8128c3aa",
-          "822764": "f0344a7ec1cd9c7192c72d67d73e0513bad562def55eb4226aa187a5f003d985",
-          "822928": "d031a19d438bc436c5ea4e378905d12e4fbf6b1a5ad6c9e1717cfccda3a31333",
-          "823008": "34dbf039a79747f34286d4fd9ad7b0c8f5e96fad6a581fc373df256675844421",
-          "823171": "5eb051b52e983220cfc16beae8db4604f3aaa89fc09ae7e30506f8a306ae7fce",
-          "823495": "cd1bb846bb66ff2d627e2569a4894dda81bc404d997eb74358cece0ef7ebf8b5",
-          "823658": "728e5fb768f5d0ec546aec3aee9494c4d36d6bebb0f77c7160e257da9454e10f",
-          "823734": "52f964342d374e1268d519dca38a3708cf391998fe85f90da0badfcc421c4788",
-          "823815": "0dbcbc00eba9e5601914b19f0687c1f3882cc976b9af17308efd2d228701729f",
-          "824225": "25e54d5393b6e82f50c17f5b06a0e41c7a25d6e8ceb20dc71912d3c70efea395",
-          "824628": "a388d79c3f3099a16dbbed681c3e8c89d289fd16feaf3439d515be31dde2c419",
-          "824708": "738af3eaff7d4340fbe78c77b436c5b1c0c976ec02ecd000e8fb2d66d1abb559",
-          "824869": "b8da3bcc19c0245a03260fcc1d54247c9c1cb29e5ee3388bca89b0968c387b64",
-          "824952": "fe20c4cdd0870cc88b957d1bc85ada0a686d0fcf42030627a235db037dfb89bf",
-          "825033": "7cd132b15fa9b386c0a96b467658114f0fa0a14c59af47054ce0a1b698616baf"
+          "822682": "0194fdc8e95fdd9b89fbdcad45d9e17bc46d32ec588730aa6736d392b473d95c",
+          "822764": "4ef6a027df58bc44cab81a9fb71d60b96d0ed9cf3a0f2da9e75464c5351b9ded",
+          "822928": "31bb50f665008271df558a07d15b284b088752994b043a53981d656d26757001",
+          "823008": "2a1711c3aad5a89c2d540a661a24a3cfc4ba33b93031e08bb3cba14d9c6523f5",
+          "823171": "5e6c17f68354b5830eaad8d0b70c52b5f32325baad694a6a534502073136a2fe",
+          "823495": "f7efa50296d05b6bcf296f5633457920159bad16eb42c5afd3dd62d4780dc777",
+          "823658": "44d922ad5295cd8c8fe90b56c34f8751abe97bf28c902d418448054dd9205cda",
+          "823734": "2abda3519337e2ea9d9b153b95d97df908ea627f6a04dddf8a5254ce67cb2b22",
+          "823815": "de4d19e396fa269b2478b7f89609744187f29079e8f5b70d4ba5ae5c7a64723b",
+          "824225": "5d3ee38a141512b898575c6d4b3c8c9f6984c089cbcf7df78ad819095a6fec8c",
+          "824628": "dbbd9c9c8cc7c96665d8ec7a5e173d55f1b6e3557fcd93c69dce6d32ecb6d837",
+          "824708": "0630dc6e9c9694b2054143e448880a44443c68f9510ffd65ef20104ef2f303e3",
+          "824869": "b39328fa138942873513c8e32fefef7218cbfad027c79e557cb95d9ddcb723a8",
+          "824952": "d7fcdc1aae5202477cc57c3be134fecfcf9f0af946e1afdb6d34a337d2bd4a7d",
+          "825033": "5d79e9ecc7a73497e9048b023e0ae742810264e008cb8970f529a6e80c5eaa90"
         }
       }
     },
     {
       "official_date": "2026-09-14",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -358,7 +341,9 @@
         "official_pitch_plate_appearances": 757,
         "local_pitch_plate_appearances": 757,
         "official_pitch_events": 3026,
-        "local_pitch_rows": 3026
+        "local_pitch_rows": 3026,
+        "local_tracked_pitch_rows": 3026,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 10,
@@ -366,7 +351,8 @@
         "raw_pitch_proxy_rows": 3026,
         "raw_null_pitch_type_rows": 0,
         "silver_pitch_games": 10,
-        "silver_pitch_rows": 3026
+        "silver_pitch_rows": 3026,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -374,27 +360,27 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-14&endDate=2026-09-14",
         "schedule_sha256": "bccd97b1c5e5cbdb681b6e4e458c8b2dd5d9e2dc8a8c3fe8e25115ef5ed3377e",
         "game_feed_sha256": {
-          "822765": "aeeb86f435d4a4c2ce6cfa470124d5202570c6491be06f8575eeba05ea713ccd",
-          "823006": "4ed1618ab91fd8f317bf2696f810f80f27a3949e7a50ae5191f0b6ef231aa69e",
-          "823575": "1aecdf376ddfdac336fc7b58cac81101bd901bd4b25e142613df611958394cfb",
-          "823656": "5b9f78f05dde773ad2202d3cc58029e60d7cebc357fbc223bee875a3adb877d2",
-          "823981": "d9062c820a21c87e4b91c4d1009f8b9f7d72c4c223ef3a3bc631918931a404cf",
-          "824308": "9e9f681123ad60b036ae8629b7fa0202eb48e36be280f7111f7d1edf705f2b73",
-          "824386": "e29af0c48c0299b6af3e6fc1359a36868967641fd6c9953397e2f9f2417575ed",
-          "824465": "4ba689466d2fef7d1a188c5ba7c905d407ae1cf9ee5f5024663c79b9572e2624",
-          "824629": "09036e4e47fd2320531011d4e0317c75dbb0f9030748cd62fc547311dbc7c249",
-          "825034": "daaa9051629429a6da23cd21368467b0cdce5701a10006bb18e237cda1fb4727"
+          "822765": "9d48305b24537253b653e94fc99fb2816b5b878dbacf06275cc49396dff3780a",
+          "823006": "fca2a373d907ac3a4d0188091e9c4f49e717b3410ff092bd5bf62571f3152818",
+          "823575": "9c202de0d987550fc7da7f2fd2d1e6bd6da932c7294da0a14aa378e1d41f2925",
+          "823656": "3e83a0e8c25295513e56e67b61d742dc75602d30615adf469a3c598a26701c1b",
+          "823981": "9aa3be7d591d494ce241f3f1138cb171c068ac79d851bf2a14b26bf85e17ce7c",
+          "824308": "cf0fb88f1892d3143fc6a30c6f141e745d6ac8b9ff5299096fe53407004666de",
+          "824386": "cc43bec3c2a6668b5cc4b3bea3bf2c832312efedc25b672f198691c609693f4d",
+          "824465": "5c84bfba4b913621b65913053aeab57630ad72d08778f7be60008e9dadec7f11",
+          "824629": "4fe00962bc9a555240309189e37f1fba60402409fb3fc45f8bbb50d337f7bcfd",
+          "825034": "b3683d81158a917be7653ba0421e064a00e95690e49e7f9db0de26e2cd54ae9e"
         }
       }
     },
     {
       "official_date": "2026-09-15",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
-      "status": "error",
-      "assessment": "source_mismatch",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
+      "status": "pass",
+      "assessment": "source_reconciled",
       "source_reconciliation": {
-        "status": "error",
-        "assessment": "source_mismatch"
+        "status": "pass",
+        "assessment": "source_reconciled"
       },
       "metrics": {
         "official_final_games": 15,
@@ -406,7 +392,9 @@
         "official_pitch_plate_appearances": 1130,
         "local_pitch_plate_appearances": 1130,
         "official_pitch_events": 4408,
-        "local_pitch_rows": 4407
+        "local_pitch_rows": 4408,
+        "local_tracked_pitch_rows": 4407,
+        "local_untracked_pitch_rows": 1
       },
       "local_layers": {
         "raw_games": 15,
@@ -414,44 +402,36 @@
         "raw_pitch_proxy_rows": 4408,
         "raw_null_pitch_type_rows": 20,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4407
+        "silver_pitch_rows": 4407,
+        "silver_untracked_pitch_rows": 1
       },
       "raw_matches_official_pitch_events": true,
-      "mismatches": {
-        "plate_appearance_pitch_counts": [
-          {
-            "game_pk": 823574,
-            "at_bat_number": 83,
-            "official": 4,
-            "local": 3
-          }
-        ]
-      },
+      "mismatches": {},
       "sources": {
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-15&endDate=2026-09-15",
         "schedule_sha256": "3c01c108c00f026e29b32917fcfdc5044eea46c6c1de300955047447d0e1d0e7",
         "game_feed_sha256": {
-          "822683": "1e5144c9d7f5dd6bb6429ff378100a3ae31389bb4628f053df753f4f2a64e98b",
-          "822762": "909f873f0d0eb55f53546bb43a63432f6e7f005070249d2651027fc0166c1ea2",
-          "822849": "4aa56229e3e711a2782cd9027f96313f091c6c96ced7baeeaf44f774c52ce444",
-          "822925": "04865b0ec3604aa1357f7cee67e2181354b6ebeb0fd05ad246297614b425efe4",
-          "823007": "fa2de016f5388f24b3985babece291820f3efd8e5a47e1fccfbfff5191e79780",
-          "823333": "3dd098c01d68a463471524422fc93ffb514a2146d0c01752f64641a8898823d7",
-          "823574": "31c9ac874a6cdb060a2b6e407209e91fffb94cf66f1f8ef4905be702e598b79c",
-          "823654": "ef0a416e528cd5c3c96b8c0f9ca8f62a5db975dd7307ac05500d85e855662a77",
-          "823980": "e9aba5185a9981def1437902dca536460ebef9b312453f05cf23e2316c5c4fef",
-          "824143": "036b9938780031d9e698a4e03ed3cbc972f9af8a596f560b84e94b8fced11ef9",
-          "824307": "5f4aa9c88cd4543f82c01e712ad7f9b249576686ab483fc292dc27c7ac63be7d",
-          "824384": "6134e7a6c17502dc30bdaf0ffb34be410360eb070ea43a17acdbc27044cee8b8",
-          "824466": "518de7677dd7b562ee90d8402143f518e6d88963996c6bfc2f7198887ef4bbef",
-          "824627": "002236652c12db50bf50ef0dd7ce5d6c9e9d58b8896aeb2f6b6dc63bfe82f892",
-          "825030": "dcfe396084ba2fd1dd06e8315956490f5dd24509ca670ac2e3160430d49f4517"
+          "822683": "4c8989deda9f412e6788d445fa201d75849cc65e8a97c9aa9c54398fa40dbdd2",
+          "822762": "a91a4e1a23f2ec4301f0da93533a834de44b95a90f3685e5baf5b86c4deb5e92",
+          "822849": "8abce1c57f86356576758474fc442121ae538e7fb994186899cd511951976702",
+          "822925": "3eedf559f0ddde38c978cbe4ec98822ebdab9631ba448f229c62f3f87e44349c",
+          "823007": "eb3e6836bcef974af95cedcfdb5397a0054e23d34234ed59821cc0d4a7412416",
+          "823333": "8e756a935e18732500ab88cffc43017c26c0aba75f52037502ba4b5118f76930",
+          "823574": "82116790486f2c310cda07742c7efb5ba0c50c5860db6b963c85126f8837b495",
+          "823654": "282a2522c5f6dd1179acb9bc5d14f42d00c2104a73013681d7b86ce881cbdb7b",
+          "823980": "fb025130b502c8fc5db4ae47679366b5b011d5f85e62f57daaad4c5aebcb26fb",
+          "824143": "9aabec10b0b8fa00348120e32e84ec1a936ffaf155f12595f2235ea57d321f0f",
+          "824307": "f2d6c703201599ac58572163fbc31477726d330f2de44a36c372feae7df1b2f2",
+          "824384": "5c4a1d189c62771a3d7992e1f30b34328014a19a4de0aa819035991d5154e160",
+          "824466": "943b29d7571102ee40f93f69420c0043d0ec34c8e88bb5502d48f1dadbd9b102",
+          "824627": "86ca24cfaed14dbaa4ef4d9ca1f8233533eaeb322eec3d3ca43c8f40af144515",
+          "825030": "494af5c9136d0cec64e6353c17b1dc4c67526d1394a3b06188286812cdcc2da7"
         }
       }
     },
     {
       "official_date": "2026-09-16",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -468,7 +448,9 @@
         "official_pitch_plate_appearances": 1174,
         "local_pitch_plate_appearances": 1174,
         "official_pitch_events": 4486,
-        "local_pitch_rows": 4486
+        "local_pitch_rows": 4486,
+        "local_tracked_pitch_rows": 4486,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 15,
@@ -476,7 +458,8 @@
         "raw_pitch_proxy_rows": 4486,
         "raw_null_pitch_type_rows": 15,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4486
+        "silver_pitch_rows": 4486,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -484,27 +467,27 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-16&endDate=2026-09-16",
         "schedule_sha256": "871de845ac1433269eec15359943683e876b2bb148d09fb76b2e3dd41a84d4d4",
         "game_feed_sha256": {
-          "822680": "1939fba7571bed386151395c5a61a388ff8a1f97cf491a611cdece3f47ce4327",
-          "822763": "fad72058c06062dcee0078b4a37b10f2905bb4b48525d7cdf4a447092dcb8c06",
-          "822846": "7c754c3e88600940b01a2f7b8a9b2b4447b202116adfe6a30ebfe2fd27e07019",
-          "822926": "62aff73b1e93e7c1c1be19b512fb8d0264b28fd7bcc7ec7672aefc3268227e80",
-          "823004": "8010db920df3d9cc5fde4f7407c325183a1d094a7d51540505ed725c2113816c",
-          "823332": "72bd105244541cf7a7e8dd6c6eb0c013af3e88416a30c9a83608fa96b8950dc4",
-          "823576": "d08f2a3e66109f5ffbe85aabb838e62e59012767607866ecbaff09aa35bfc1e3",
-          "823655": "02c87e90e3a9bc3bc8993c8b1b3669ca761e5b00b19c57456fd251cb17b42a21",
-          "823979": "39a4d37e8053b0a1ca646aeda1b32bf04b0424d9af83f6e4a0287474157137a8",
-          "824140": "72ea76500f7b4e2c17dc08ae59c1273521ea70ad7fd4dcc6d05761b6cbf0b06d",
-          "824306": "d0f6cf24bb40c24a6f9b7ff7d6f6d48ba4701afc1a8a2f9f037c4a02d7716664",
-          "824382": "4afe2caa25aa3078b5674d4ecf53be0ed6fa36afb3428c30c7851c5187c988c4",
-          "824467": "3fc29497ad80058de6115220fe1b2ab2a7b5128b6d9db08f0925e2fc9415af65",
-          "824626": "b65e4b4aeec3af268a04d9509c79355106211931aa8abed0f4f32627f76e855c",
-          "825031": "2122c4e3e9e19d1a3dee0c5926565fbd6271234858fbc53c1672b509aec0f2b9"
+          "822680": "9ae6e78dfb8fec81f1515a8cdb9f9fc9daa8f81eb5815fe645ac402bcb3cbf9e",
+          "822763": "dc134f33600833b1ca3f380f479ef212bc36691eb1334a90e66534b652ac5d28",
+          "822846": "b90e270131ce65877fbb127685d8283e67b65ca2f38d353f23f61b6bf977ed3d",
+          "822926": "534e7885d2a0601b84ea992af9ca8aa71628f8dc24c11162e88fddc8db9fd2c7",
+          "823004": "4dc6e74b8b28e3bd2e4798f5d37042efde5a29d1269185177afd5a728093394b",
+          "823332": "9bde7702816c006bbb32abc28bba53cea3bf97f2356d569a0bae1543c7f1bab0",
+          "823576": "e7e2116c7a87be81f51cd70738d7a8f51017d4afe95de1886dd0dd97755a90d7",
+          "823655": "e7ce75cac983e6c8d1dc2539cc30669da2b8e523402918b9b1181023ec39b98d",
+          "823979": "bc04296d00d736896fbc96b4622dfcdc2d7350ce77595a770bb7470da2f661dc",
+          "824140": "951481b91febe16255639c41776013c3233a957813aa36fe05d4dbb2e53b7207",
+          "824306": "7cc76a773a5a5c42cd24e812ca04a8ebe93b6fda49378220ab812eeafabc235d",
+          "824382": "eb6eeab91e61bbd2f23de5f92512b6c6ac2cce9e458a46b54efdbb064c1c880d",
+          "824467": "5429e670ac03d1de22811c868c6221d68a52bad9227eaac24d281eebc3c8be5c",
+          "824626": "5c7f0e363769fe88353a00665a57b02ebf8ad0a41c6a93d8899c460e7fa12034",
+          "825031": "6c7eb74aec2a55c803cf65729c986438b74e668d29f8c99eaa093d415abb0f13"
         }
       }
     },
     {
       "official_date": "2026-09-17",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -521,7 +504,9 @@
         "official_pitch_plate_appearances": 681,
         "local_pitch_plate_appearances": 681,
         "official_pitch_events": 2619,
-        "local_pitch_rows": 2619
+        "local_pitch_rows": 2619,
+        "local_tracked_pitch_rows": 2619,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 9,
@@ -529,7 +514,8 @@
         "raw_pitch_proxy_rows": 2619,
         "raw_null_pitch_type_rows": 9,
         "silver_pitch_games": 9,
-        "silver_pitch_rows": 2619
+        "silver_pitch_rows": 2619,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -537,21 +523,21 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-17&endDate=2026-09-17",
         "schedule_sha256": "7a9346b044c84e545a7a2ad7bb1ff49b039f617cd742450d31abe429b3e1b58a",
         "game_feed_sha256": {
-          "822845": "f839b9d0acaee0e75b4c3c48b79cab2f664761a01ff1f2e15800b8d87a9fd388",
-          "822924": "ddeaaf79a04a06b13e853b773c6e4826b83d73c7f208a913577173f8804dc910",
-          "823334": "ba149196aad06afd9266203d090dbe5bcc970747c7331bc03c7bdd39d1143568",
-          "823573": "4d8d4420ce6baeddc3eedda7ddc97fb14e76edd9e10fee2503fe7452722c3e41",
-          "823978": "e9b7b365e35f24cbcbf228651be8cf9fda93b69f300b2220643b75ac25906b35",
-          "824141": "30417fc04048a6b00d825b241bfe5c89a238076ce2813512ac61e3ceeb5c2bb1",
-          "824305": "e03603ebc3fdd98fcd8321aa650df0de88ea4c02eafa3cfb1d3125bbba336275",
-          "824464": "961e1e97b1a3ed5d0844a7b9e02a4cf26cb5b14bc71ee03b717bae88d971ef43",
-          "824548": "585ea1f56ef56d77b74a99dab749e80b3797a2abf9540622edad99240d74f1a4"
+          "822845": "015d529820a77814b7c6fa90a7adfba69f33506a7bdc0dea532e3acaf9320475",
+          "822924": "3c4606bd7e5ea743b8e0eb66ea9c928a5bf36e48ad31d5587df1c467a3f735a7",
+          "823334": "0e1e76d4600ecfb6a901936671a6bd8d150a02b3c219fe4258a4b682b1cc116b",
+          "823573": "ef85b4c04e96be1f76197529e2891162296ad1ed96729655ed89e3e773ee8b31",
+          "823978": "0e2eff66496ae5424cf7968ef3504a9cde7a9fcb79d499b165955ae449ca7382",
+          "824141": "afd504fdfe014983cea8ff3eafb69a9b9ae22dd705fe4b62b8643b210103f66a",
+          "824305": "6bb458c40d1438e5f8d0ee02539507ab0341db5f5ac50e30da8e6a517c4f3511",
+          "824464": "375011ffc687de4353bf836c9f9ee9631537a5a0852bc8b952fe5e7536400519",
+          "824548": "0e64d63a5f728cc894bbb340e510d8632b3e42c6bdd915f27177877e6fcd24a8"
         }
       }
     },
     {
       "official_date": "2026-09-18",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
       "status": "pass",
       "assessment": "source_reconciled",
       "source_reconciliation": {
@@ -568,7 +554,9 @@
         "official_pitch_plate_appearances": 1162,
         "local_pitch_plate_appearances": 1162,
         "official_pitch_events": 4536,
-        "local_pitch_rows": 4536
+        "local_pitch_rows": 4536,
+        "local_tracked_pitch_rows": 4536,
+        "local_untracked_pitch_rows": 0
       },
       "local_layers": {
         "raw_games": 15,
@@ -576,7 +564,8 @@
         "raw_pitch_proxy_rows": 4536,
         "raw_null_pitch_type_rows": 5,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4536
+        "silver_pitch_rows": 4536,
+        "silver_untracked_pitch_rows": 0
       },
       "raw_matches_official_pitch_events": true,
       "mismatches": {},
@@ -584,32 +573,32 @@
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-18&endDate=2026-09-18",
         "schedule_sha256": "13b877f64c96190ba5a3c34415451c881f05ed82490cd4d26c7614108e019ac3",
         "game_feed_sha256": {
-          "822847": "858f66df2bf723d0e6ea107a954b8380a29530c2a80ac6d23c5507f830a16b1a",
-          "822923": "8a77ba8624c5d5831d4b02ec42131c19ff1655ac1f59bfbcde63c6f8d42c0b6d",
-          "823005": "0ec1fc5d04fb3fb7b415f313e360a997baefec296f56d4af54daf6b8fecb096c",
-          "823252": "9fcc3e3ac0217bc830f00d5d43237fb12c28f992bf7712384dc7765a7518f51c",
-          "823331": "b646d9f0b7888b17628d5e71b8d63b9c2e00ca242cc2f24f9d55faf718e387ca",
-          "823572": "ea4fa6629039d2091999d694c9a574554b5cded7ba8730707e42f3788e3c7c01",
-          "823898": "1e61375591507ee85ac4d2c7f7504220d21af794e5e0ce94bcb954a4d8f48162",
-          "823977": "ede271f3f294bc2cd902e124e2a969fde15791477f1bd80b12de682cca11f584",
-          "824138": "8618f71aae2ab0e4d89797718f8075f372de76b5a64210dc90acf3741d333ff0",
-          "824303": "cd1c46b37898010d5427be775a56ce546be06d28e4258667f5daf691dfbde29c",
-          "824383": "3612e66926231010f41430ab83b259bd14c9623b8f83a40f35b27d84e4098026",
-          "824463": "b837f4ed2e791de83d185070429bad5f649cf215ef1cc6a935e4dd4a2927859e",
-          "824547": "3888b8b3925b243e9e10da2eabc215867e7c76643f4ffc64bde1d65a95d90e07",
-          "824790": "55936f912ff31af397c340d0d39e138bdd32a52c4a8c3795c3a0010acecfe924",
-          "825032": "e87e280d4185c37a233e7cf04a511e8e74919fce370f7f9452669f960481cf7e"
+          "822847": "f16f684fe0e5a0b561def5183819412336e8fa8ecbdb40a5ae993294f498e99c",
+          "822923": "86adb3cc81f241e700f0130ac05e45f11b4cf73dac6522a5f741591ee5bddedd",
+          "823005": "1d7bff1994f57eaebb5fb181ffc804af5ceaeb53895b18a9def7e1e362af7c88",
+          "823252": "fc8abd874f394b4aa403c00bca015a016c372c68bca243f40612b51b85136c05",
+          "823331": "be939fc7648bc05f20c93d4bbbd18a685768f214825f7145fb057c36a40ca8e4",
+          "823572": "0c417ddbb030a9592ed208d7ddfe184abe6252cc67922b579416841e69bb870b",
+          "823898": "b4be39cf521443833fa3e7aeb28721b69864e02de75e3ac9b93bc283fc8dec28",
+          "823977": "6d9d30a43f9dcaff6b931e082c4e75adbec3fe8ca903d7942641882b4b26f8b8",
+          "824138": "4c3d8b1afbbbf952c60912b68871cf5839c5a305da201d01a8dbaca2f0621e62",
+          "824303": "9bec1b38c65662315c31114f357b30616ae307e1e39c10fcccfa30559e6e55c4",
+          "824383": "5cac2ad7495694f8c5837d9cd96911a322a4637b2e814d493f6a5de68b584e27",
+          "824463": "8540261cd6ae9d03740ddbe5dad9faee06a9b702b34fa91dca18a2ed33d71d60",
+          "824547": "8310f7a6cd90d819598fb6882ca70b707d43c8ba1be6fc3b696f4c42a28905ca",
+          "824790": "bae75bdc56de627e74a0e26aae7d48e471cca89853ab2fa9cc24a30987147820",
+          "825032": "21fce34507afc06900025be69609edb92a95dab27332043dee207be875eb9679"
         }
       }
     },
     {
       "official_date": "2026-09-19",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
-      "status": "error",
-      "assessment": "source_mismatch",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
+      "status": "pass",
+      "assessment": "source_reconciled",
       "source_reconciliation": {
-        "status": "error",
-        "assessment": "source_mismatch"
+        "status": "pass",
+        "assessment": "source_reconciled"
       },
       "metrics": {
         "official_final_games": 15,
@@ -621,7 +610,9 @@
         "official_pitch_plate_appearances": 1173,
         "local_pitch_plate_appearances": 1173,
         "official_pitch_events": 4548,
-        "local_pitch_rows": 4547
+        "local_pitch_rows": 4548,
+        "local_tracked_pitch_rows": 4547,
+        "local_untracked_pitch_rows": 1
       },
       "local_layers": {
         "raw_games": 15,
@@ -629,49 +620,41 @@
         "raw_pitch_proxy_rows": 4548,
         "raw_null_pitch_type_rows": 25,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4547
+        "silver_pitch_rows": 4547,
+        "silver_untracked_pitch_rows": 1
       },
       "raw_matches_official_pitch_events": true,
-      "mismatches": {
-        "plate_appearance_pitch_counts": [
-          {
-            "game_pk": 825029,
-            "at_bat_number": 59,
-            "official": 6,
-            "local": 5
-          }
-        ]
-      },
+      "mismatches": {},
       "sources": {
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-19&endDate=2026-09-19",
         "schedule_sha256": "dde1f5520544314089571620cd9886af5658265d226b50196adccbd170872340",
         "game_feed_sha256": {
-          "822843": "468df51201d740bc012bbf6c1ad28d2de35c825263673359524d910061217343",
-          "822921": "d73fbb280f3b2891c680d6cc95fc5bf9c3c054cb5cb15a4785733efec1945f7f",
-          "823003": "de34d64d878ea81949b2d73258db4f8ead83f4408b05439992c14c4ad133b40e",
-          "823249": "19ce7a03cc4a79ea5159c49107ad15d041cd3352eef03d6713d9b4fdf8203850",
-          "823330": "f450e7f491d7c21821eb62068997c9e6ef238c5943a8f945cab811a361c015fc",
-          "823571": "240d1431e2391d4be286f983d1a21a19425d28426fcf71864cb58362c260a33c",
-          "823899": "65289addd0a8a71cdf41aae048caf2bce60ecbc60a0c05b80c3ae8c39679e4d8",
-          "823976": "a3ad0d4eceec00077a6e731e7909ddc45fcbc430638c83f9b753b2dea2a6c7a8",
-          "824137": "bbcab62db3f7aea51d5e2218c6132db1c8fd5b5f0f47acbda57216bbefb221c9",
-          "824304": "915500fafc82d9c626f8087609d7790af26479b92fbd4144b8f42619470a43e6",
-          "824380": "1a0fd6fbc785fbaf0ca8edb8b324f8f5ca0fe05fee8e3d905fe4941f0346a42a",
-          "824461": "279823f173be7af7fdd1c82c03a011aedd9ede6484c22397f51802130ec44684",
-          "824545": "2f730e82e0639a0525b23d1b8726100b12d5c640c6e0db8ee0c2d05d90da96b6",
-          "824788": "3339288da179bd0be9b09d8c63343feaca3b6825038ce44e8df0841bf8eedca4",
-          "825029": "2037dc6c67dd6e952b332754669ac90a68dcc45d9251ab925d8adc7e5eb2064f"
+          "822843": "af5ac6bd44d6dd14e975ae349d71d25489595b97624649802c23419daa283b8d",
+          "822921": "8fa1059a619034dc70ea79b9fccb0f8d509828e661052ea24ca995182e898515",
+          "823003": "d235d034efc4ad9400e86b59ee5de71649297e05a901e5dcb03fa8d2d2f1546a",
+          "823249": "562e9f4fe36b159e085db66bded614078f4855ecd71b82553c5f3cb80299144a",
+          "823330": "4d40b17a7f31111c420791e4312f7f44f971c889ebc72f1e92967f968ccc0888",
+          "823571": "3952f0067c3f6f5b33835161f197b006e40737e8503651de606a34d4b3b902c6",
+          "823899": "1d4e00d543d3653006273f7aecb20f9a2eed0ad775f90ab9b15900c2ca14cc88",
+          "823976": "01f9b6fc3666c82b43063be2b596a3f7b3217c5566fd10350e74506171acc7ca",
+          "824137": "12472edfa7b6f8ef40e955441be762560d0d4cc3d67f107c932f01a2421f579c",
+          "824304": "5b8233245aa9b3ebd78114706f56e3239e53a9c9a0029ead26280ab2d4ca4727",
+          "824380": "a3f755c0f71d3dda7aa4ed0aa049795923781a6aa244d8ea1fc96d7c43e8906b",
+          "824461": "255a2460627cea7584fbbe74f0efb85ebb24429219e2a17c831b7bf36ee3bb55",
+          "824545": "b3e0c528cc95688d9e6072040c737c4209c376bb84d1d8a1294042cb828008a8",
+          "824788": "e1214ed47c0fc4a9aa0da2aed623cac059521302839f6922ba79a65638a0c820",
+          "825029": "65b310ac914a7f3afd64455bad9de0e66cc665c69b511c85ce0c67b49c1aa445"
         }
       }
     },
     {
       "official_date": "2026-09-20",
-      "checked_at_utc": "2026-09-24T02:50:29.174437+00:00",
-      "status": "error",
-      "assessment": "source_mismatch",
+      "checked_at_utc": "2026-12-14T06:39:03.747436+00:00",
+      "status": "pass",
+      "assessment": "source_reconciled",
       "source_reconciliation": {
-        "status": "error",
-        "assessment": "source_mismatch"
+        "status": "pass",
+        "assessment": "source_reconciled"
       },
       "metrics": {
         "official_final_games": 15,
@@ -683,7 +666,9 @@
         "official_pitch_plate_appearances": 1083,
         "local_pitch_plate_appearances": 1083,
         "official_pitch_events": 4260,
-        "local_pitch_rows": 4259
+        "local_pitch_rows": 4260,
+        "local_tracked_pitch_rows": 4259,
+        "local_untracked_pitch_rows": 1
       },
       "local_layers": {
         "raw_games": 15,
@@ -691,38 +676,30 @@
         "raw_pitch_proxy_rows": 4260,
         "raw_null_pitch_type_rows": 6,
         "silver_pitch_games": 15,
-        "silver_pitch_rows": 4259
+        "silver_pitch_rows": 4259,
+        "silver_untracked_pitch_rows": 1
       },
       "raw_matches_official_pitch_events": true,
-      "mismatches": {
-        "plate_appearance_pitch_counts": [
-          {
-            "game_pk": 822844,
-            "at_bat_number": 70,
-            "official": 3,
-            "local": 2
-          }
-        ]
-      },
+      "mismatches": {},
       "sources": {
         "schedule_url": "https://statsapi.mlb.com/api/v1/schedule?sportId=1&gameType=R&startDate=2026-09-20&endDate=2026-09-20",
         "schedule_sha256": "bf326c86ccaafceb4be5ce026a6f3b299942b2c628fb6e5bea4096f058f5c2ab",
         "game_feed_sha256": {
-          "822844": "bfaff47e96b6b2075b6d23025656ee6e7ada9efa6d7c3a6cb926141b8d853e14",
-          "822922": "3417ab33e3545c4b6491faadebcd057da4905a1bec6e4fb6f7535d2e63cd9a84",
-          "823001": "96b38ef2f87bdc6382a00fb2d2d730ad2dbff5ec0a202fcb1e14891e40fa79fe",
-          "823247": "8e839d8b4705d788cee3bd32fd2474f3f0e0c7035243d4dcf5d5568b40744838",
-          "823329": "5cb70f45d9827a441f7ce88fd95d5aafae125802662046f8f1fffa492fe96e42",
-          "823570": "4472e84813119da7b92e84b16252fc79ed6e00c9f51bedc3de4944dfdb57ef32",
-          "823896": "d85892112d0988339329a4c3b4b2309a2ac114cce8e4e7765dfd09ff14651c1e",
-          "823975": "14b998978eebdd2c590b9bc94f561a956cb1c088a2c5c5d9dd74c70e73712a18",
-          "824139": "04275062af6ef4c95ef66c19bb49820e4dd804a141157ed5f316c9e22c47fec8",
-          "824300": "f74b85e1f38c73219738bbc9df8ab4b04997e9db36f2973a323e3684514669a7",
-          "824381": "afd0bbf0b104c6b538388a0b196fb8455a0d804a591a010275d1f1d1359ade10",
-          "824462": "3408b59a8a877e690ff5ffc681423c30f85f11b42b1b77ed3e47f8586b5e8ea8",
-          "824546": "c07c104ee40e94423e001da0afbabe392b40977420b9f987257cddc0da87325d",
-          "824789": "49b4d42b68a5531227fc9a635aa53124d923615807e8250584abb8eae58cfe4a",
-          "825028": "36e3c9185e1e25c4ee76aa3067627330b1fa33e60a2d10540b4d4df710321b0a"
+          "822844": "d73de05276cf1330a097cdef0041bcc4ad113aa5a2d74f680ff765fa06468a7f",
+          "822922": "9fb801fd0fc0675aa9ca4f610750dbd66e158a4be5054658121537126be16b5f",
+          "823001": "7320b737f4e503da8159ba10c1a3e217906e84e70312984afb674fe91e3804e2",
+          "823247": "b338d8e1bfeb83be866d614c9f116dc8689db9659c11533504e1a0266a7be25d",
+          "823329": "f2c61fe36b24abbdb74b4fa27cd53b93c27698bb0cc4c409b120f33087a9a54d",
+          "823570": "738baaffca71fbd76e349d2e1b90e81e5d21737f3225bad87cc3dbbe3e269287",
+          "823896": "9deed8810092ce991e2de1e94082c08168f16d613da1fddb064c5bc4816879b1",
+          "823975": "c2a0bd614c3caba476c8dcc40a18b630ffe3f40b55de6c41dd0700aee20c0bfe",
+          "824139": "45bc953c02234e5596a95a44199a35517326932ac86c8dc49ffaa055993b376b",
+          "824300": "f763f8e13402b17fdb09fe4894a4b8b16ca7e6243c9ab485dfd038bc8b1017c2",
+          "824381": "6d5e5b6b56df3f433c0bdd8e7d981e89054e9529c7e504d55c9b59e88e426ce2",
+          "824462": "7cd58fcbce25e29f9432b375730d5fc03149a443579ec9d6bea8c9fd91043ca4",
+          "824546": "b981943427419823a0cd65d2126cf6b8210d1e06872ea5d9e8aaf5964db4ad13",
+          "824789": "70c1b6fb3787f9438c250ebdea0491e37348a7e456d173679306c86c039539cf",
+          "825028": "913e0ddaa117374594d52d6f3c2cbd5ba294ad714dc0700fd7290b9adade1806"
         }
       }
     }

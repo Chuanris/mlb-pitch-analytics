@@ -10,6 +10,7 @@ import duckdb
 import pandas as pd
 
 from src.common import load_config, project_path
+from src.snapshot_compaction import PITCH_SUMMARY_ENCODING_NOTE, compact_pitch_summary_rows
 
 
 APP_ID = "7dcc5b0c-3b12-473d-943c-54187439bfad"
@@ -152,18 +153,6 @@ def reviewed_rows(connection: duckdb.DuckDBPyConnection, sql: str) -> list[dict]
     frame = connection.execute(sql).fetchdf()
     frame = frame.astype(object).where(frame.notna(), None)
     return frame.to_dict(orient="records")
-
-
-def compact_pitch_summary_rows(rows: list[dict]) -> list[dict]:
-    """Keep the common velocity denominator implicit and retain only real gaps."""
-    compacted = []
-    for source_row in rows:
-        row = dict(source_row)
-        missing_velocity_count = int(row.pop("missing_velocity_count", 0) or 0)
-        if missing_velocity_count:
-            row["missing_velocity_count"] = missing_velocity_count
-        compacted.append(row)
-    return compacted
 
 
 def load_json(path: Path) -> dict:
@@ -469,7 +458,7 @@ def build_snapshot(database_path: Path, outputs_dir: Path) -> dict:
                     "sql": PITCH_SUMMARY_SQL,
                     "tables": ["silver.fact_pitch"],
                     "files": ["database/mlb_pitch_analytics.duckdb"],
-                    "filters": caveats,
+                    "filters": [*caveats, PITCH_SUMMARY_ENCODING_NOTE],
                     "metricDefinitions": summary_metric_definitions(),
                 },
             },

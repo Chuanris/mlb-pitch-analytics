@@ -120,6 +120,43 @@ class MlbSourceReconciliationTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["local_pitch_rows"], 3)
         self.assertEqual(result["mismatches"], {})
 
+    def test_untracked_pitches_complete_plate_appearance_counts(self):
+        self.connection.execute(
+            "INSERT INTO silver.fact_game_context VALUES (2001, DATE '2025-04-02', 'Final')"
+        )
+        self.connection.execute("""
+            INSERT INTO silver.fact_pitch VALUES
+                (2001, DATE '2025-04-02', 1),
+                (2001, DATE '2025-04-02', 2)
+        """)
+        self.connection.execute("""
+            CREATE TABLE silver.untracked_pitch (
+                game_pk BIGINT,
+                game_date DATE,
+                at_bat_number INTEGER
+            )
+        """)
+        self.connection.execute(
+            "INSERT INTO silver.untracked_pitch VALUES (2001, DATE '2025-04-02', 1)"
+        )
+
+        result = self.reconcile()
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["metrics"]["official_pitch_events"], 3)
+        self.assertEqual(result["metrics"]["local_pitch_rows"], 3)
+        self.assertEqual(result["metrics"]["local_tracked_pitch_rows"], 2)
+        self.assertEqual(result["metrics"]["local_untracked_pitch_rows"], 1)
+        self.assertEqual(result["mismatches"], {})
+
+    def test_missing_untracked_table_counts_tracked_pitches_only(self):
+        self.seed_complete_local_game()
+
+        result = self.reconcile()
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["metrics"]["local_untracked_pitch_rows"], 0)
+
     def test_game_missing_from_both_local_tables_is_detected_from_live_schedule(self):
         result = self.reconcile()
 

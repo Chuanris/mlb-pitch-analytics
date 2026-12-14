@@ -117,6 +117,13 @@ def _add_mismatch(target: dict, name: str, value) -> None:
         target[name] = value
 
 
+def table_exists(connection, schema: str, table: str) -> bool:
+    return connection.execute(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
+        [schema, table],
+    ).fetchone()[0] > 0
+
+
 def reconcile_date(
     connection,
     day: date,
@@ -173,20 +180,32 @@ def reconcile_date(
     for game_pk, official_date, _ in context_rows:
         context_dates.setdefault(int(game_pk), set()).add(str(official_date))
 
+    # Tracked pitches live in silver.fact_pitch; real pitches Statcast left unclassified
+    # are quarantined in silver.untracked_pitch. Both count toward official totals.
+    pitch_tables = ["fact_pitch"]
+    if table_exists(connection, "silver", "untracked_pitch"):
+        pitch_tables.append("untracked_pitch")
     pitch_rows = connection.execute(f"""
-        SELECT game_pk, game_date, at_bat_number, COUNT(*) AS pitch_rows
-        FROM silver.fact_pitch
+        SELECT game_pk, game_date, at_bat_number, COUNT(*) AS pitch_rows,
+               COUNT(*) FILTER (WHERE source = 'untracked_pitch') AS untracked_rows
+        FROM ({" UNION ALL ".join(
+            f"SELECT game_pk, game_date, at_bat_number, '{table}' AS source FROM silver.{table}"
+            for table in pitch_tables
+        )})
         WHERE game_date = ?{other_date_clause}
         GROUP BY game_pk, game_date, at_bat_number
     """, relevant_parameters).fetchall()
     local_pa_counts = {
         (int(game_pk), int(at_bat_number)): int(count)
-        for game_pk, game_date, at_bat_number, count in pitch_rows
+        for game_pk, game_date, at_bat_number, count, _ in pitch_rows
         if game_date == day
     }
+    local_untracked_rows = sum(
+        int(untracked) for _, game_date, _, _, untracked in pitch_rows if game_date == day
+    )
     local_pitch_ids = {game_pk for game_pk, _ in local_pa_counts}
     pitch_dates: dict[int, set[str]] = {}
-    for game_pk, game_date, _, _ in pitch_rows:
+    for game_pk, game_date, _, _, _ in pitch_rows:
         pitch_dates.setdefault(int(game_pk), set()).add(str(game_date))
 
     official_pa_counts: dict[tuple[int, int], int] = {}
@@ -287,6 +306,8 @@ def reconcile_date(
         "local_pitch_plate_appearances": len(local_pa_counts),
         "official_pitch_events": sum(official_pa_counts.values()),
         "local_pitch_rows": sum(local_pa_counts.values()),
+        "local_tracked_pitch_rows": sum(local_pa_counts.values()) - local_untracked_rows,
+        "local_untracked_pitch_rows": local_untracked_rows,
     }
     if not official_ids and not mismatches:
         return {
