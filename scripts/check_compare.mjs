@@ -138,7 +138,7 @@ try {
   const layout = [];
   for (const width of [1440, 1024, 390]) {
     await send('Emulation.setDeviceMetricsOverride', {width,height:1000,deviceScaleFactor:1,mobile:width<600});
-    for (const workspace of ['hitters','pitch-lab']) {
+    for (const workspace of ['draft','hitters','pitch-lab']) {
       await evaluate(`document.querySelector('#mlb-workspace-${workspace}').click()`);
       await delay(250);
       layout.push(await evaluate(`(() => {
@@ -148,7 +148,7 @@ try {
           return b.top>=a.top && b.bottom<=a.bottom+1 && b.right<=a.right;
         });
         const notes=[...document.querySelectorAll('.mlb-metric-strip .data-metric-delta')].map(e=>e.scrollWidth<=e.clientWidth+1);
-        return {width:innerWidth,workspace:'${workspace}',searches,notes,overflow:document.documentElement.scrollWidth>innerWidth};
+        return {width:innerWidth,workspace:'${workspace}',searches,notes,draftRows:document.querySelectorAll('.mlb-draft .draft-table tbody tr.draft-row').length,overflow:document.documentElement.scrollWidth>innerWidth};
       })()`));
       await evaluate(`(document.querySelector('${workspace==='hitters'?'.mlb-hitters .search-field':'.mlb-metric-strip'}'))?.scrollIntoView({block:'center'})`);
       await writeFile(`${out}/${label}-${workspace}-${width}.png`,Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
@@ -161,7 +161,9 @@ try {
   assert.ok(layout.every(x=>!x.overflow && x.searches.every(Boolean) && x.notes.every(Boolean)), 'Search inputs and metric notes must fit their containers');
   assert.deepEqual(errors, [], 'Compare must not throw a browser exception');
   assert.equal(state.comparisonSelects, 3, 'Compare must render all three pitcher selectors');
-  assert.equal(state.tabs.length, 5, 'Workspace navigation must remain available');
+  assert.equal(state.tabs.length, 6, 'Workspace navigation must remain available');
+  assert.ok(state.tabs.some(tab => tab.id === 'mlb-workspace-draft'), 'Draft prep must be a workspace');
+  assert.ok(layout.filter(x => x.workspace === 'draft').every(x => x.draftRows > 0), 'Draft board must rank pitchers at every width');
   assert.equal(state.overflow, false, 'Desktop page must not overflow horizontally');
   assert.equal(mobile.overflow, false, 'Mobile page must not overflow horizontally');
   assert.equal(hitters.rendered, true, 'Hitters must render with official evidence');

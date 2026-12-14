@@ -49,6 +49,7 @@ jobs:
         run: >-
           node --test
           dashboard/tests/mlb-pitch-analysis.test.mjs
+          dashboard/tests/mlb-draft-board.test.mjs
           dashboard/tests/mlb-hitter-analysis.test.mjs
           dashboard/tests/dashboard-payload-budget.test.mjs
           dashboard/tests/snapshot-integrity.test.mjs

@@ -16,6 +16,7 @@ import {
 
 import { summarizePitches, pitchLabAnalysis, EMPTY_PITCH_LAB } from "./pitch-analysis.js";
 import PitcherComparison from "./PitcherComparison.jsx";
+import DraftBoard from "./DraftBoard.jsx";
 import HitterWorkspace from "./HitterWorkspace.jsx";
 
 import { mlbTeamLogos } from "../assets/team-logos.js";
@@ -199,6 +200,7 @@ const languageStorageKey = "mlb-dashboard-language-v1";
 const workspaceStorageKey = "mlb-dashboard-workspace-v1";
 const playerPoolStatuses = ["Available", "My roster", "Watchlist", "Unavailable", "Unclassified"];
 const workspaces = [
+  { id: "draft", label: "Draft", description: "Season skill board and change flags for next year's draft" },
   { id: "fantasy", label: "Fantasy", description: "Streams, player pool, and recent form" },
   { id: "hitters", label: "Hitters", description: "Daily lineup gaps, category needs, and hitter evidence" },
   { id: "compare", label: "Compare", description: "Compare pitchers and next-start strikeout forecasts" },
@@ -206,6 +208,7 @@ const workspaces = [
   { id: "pitch-lab", label: "Pitch Lab", description: "Usage, pitch shape, counts, and location" },
 ];
 const workspaceSectionIds = {
+  draft: new Set(),
   hitters: new Set(),
   compare: new Set(),
   fantasy: new Set([
@@ -338,12 +341,12 @@ export function DashboardContent() {
     }
   });
   const [activeWorkspace, setActiveWorkspace] = useState(() => {
-    if (typeof window === "undefined") return "fantasy";
+    if (typeof window === "undefined") return "draft";
     try {
       const savedWorkspace = window.localStorage.getItem(workspaceStorageKey);
-      return workspaces.some(({ id }) => id === savedWorkspace) ? savedWorkspace : "fantasy";
+      return workspaces.some(({ id }) => id === savedWorkspace) ? savedWorkspace : "draft";
     } catch {
-      return "fantasy";
+      return "draft";
     }
   });
   const [minimumPitches, setMinimumPitches] = useState("20");
@@ -1234,6 +1237,7 @@ export function DashboardContent() {
         </DataComponent>
       </div>
     </section>}
+    {activeWorkspace === "draft" && <DraftBoard language={language} />}
     {activeWorkspace === "compare" && <PitcherComparison language={language} />}
     {activeWorkspace === "hitters" && <HitterWorkspace language={language} />}
     {activeRows.length > 0 && <SortableRegion id={`dashboard:mlb:${activeWorkspace}`} label={t("MLB pitch analytics blocks")}

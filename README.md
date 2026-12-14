@@ -12,6 +12,7 @@ An end-to-end MLB Statcast platform: **1.4M+ pitches** flow through a tested Pyt
 
 - **Data:** 1,403,065 cleaned pitch rows across 4,788 games and 1,128 pitchers (2025 season through September 22, 2026), guarded by 33 SQL quality checks and an official MLB feed reconciliation.
 - **Models:** gradient-boosted whiff and hard-hit models evaluated on a fixed out-of-time test period; the calibrated whiff champion lifts ROC AUC from 0.629 to 0.795 over a smoothed baseline.
+- **Product:** a 2027 draft-prep board ranks 462 qualified pitchers within role (starter or reliever) on whiff, chase, zone, and hard-hit percentiles, and flags year-over-year velocity, whiff, new-pitch, and stuff-versus-results changes as breakout or regression candidates.
 - **Engineering:** dbt (20 data tests), Airflow 3 DAG, PostgreSQL operational store, Terraform for GCS/BigQuery, and a six-job GitHub Actions CI.
 
 **Stack:** Python · pandas · scikit-learn · DuckDB · SQL · dbt · Airflow · PostgreSQL · Terraform · GCP (GCS, BigQuery) · React · Vite
@@ -169,6 +170,7 @@ From the repository root:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 node --test dashboard/tests/mlb-pitch-analysis.test.mjs `
+  dashboard/tests/mlb-draft-board.test.mjs `
   dashboard/tests/mlb-hitter-analysis.test.mjs `
   dashboard/tests/dashboard-payload-budget.test.mjs `
   dashboard/tests/snapshot-integrity.test.mjs

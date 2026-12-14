@@ -1,0 +1,60 @@
+.mlb-draft { display:grid; gap:24px; min-width:0; color:var(--text); }
+.mlb-draft .draft-intro h3 { font-family:Georgia,serif; font-weight:400; font-size:clamp(24px,3vw,36px); line-height:1.2; max-width:30ch; margin:4px 0 12px; }
+.mlb-draft .draft-kicker { margin:0; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--secondary); }
+.mlb-draft .draft-note { font-size:14px; line-height:1.65; color:var(--secondary); margin:0; max-width:100ch; }
+
+.mlb-draft .draft-summary { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); margin:0; border-block:1px solid var(--border); }
+.mlb-draft .draft-summary > div { padding:16px 16px 16px 0; border-right:1px solid var(--border); }
+.mlb-draft .draft-summary > div + div { padding-left:16px; }
+.mlb-draft .draft-summary > div:last-child { border-right:0; }
+.mlb-draft .draft-summary dt { font-size:12px; line-height:1.4; color:var(--secondary); }
+.mlb-draft .draft-summary dd { margin:6px 0 0; font-family:Georgia,serif; font-size:32px; line-height:1; font-variant-numeric:tabular-nums; }
+.mlb-draft .draft-summary__up dd { color:#1f7a4d; }
+.mlb-draft .draft-summary__down dd { color:#b3412e; }
+
+.mlb-draft .draft-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; }
+.mlb-draft .draft-controls label { display:grid; gap:8px; font-size:14px; min-width:0; }
+.mlb-draft .draft-controls :is(select,input) { min-width:0; width:100%; box-sizing:border-box; padding:10px 12px; min-height:44px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:0; font:inherit; font-size:16px; }
+.mlb-draft :is(select,input,button,summary):focus-visible { outline:2px solid var(--text); outline-offset:3px; }
+
+.mlb-draft .draft-table-wrap { overflow-x:auto; min-width:0; }
+.mlb-draft .draft-table { width:100%; min-width:980px; border-collapse:collapse; font-size:14px; }
+.mlb-draft .draft-table thead th { text-align:left; font-size:12px; font-weight:600; color:var(--secondary); padding:8px 10px; border-bottom:1px solid var(--text); white-space:nowrap; }
+.mlb-draft .draft-table td,.mlb-draft .draft-table tbody th { padding:10px; border-bottom:1px solid var(--border); vertical-align:top; text-align:left; font-weight:400; }
+.mlb-draft .draft-table .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.mlb-draft .draft-table .num small { display:block; font-size:12px; color:var(--secondary); margin-top:2px; }
+.mlb-draft .draft-rank { font-family:Georgia,serif; font-size:18px; font-variant-numeric:tabular-nums; }
+.mlb-draft .draft-pitcher strong { display:block; font-size:15px; }
+.mlb-draft .draft-pitcher span { display:block; font-size:12px; color:var(--secondary); margin-top:2px; white-space:nowrap; }
+.mlb-draft .draft-score { font-family:Georgia,serif; font-size:18px; }
+.mlb-draft .draft-star { border:0; background:transparent; color:var(--text); font-size:20px; line-height:1; cursor:pointer; min-width:32px; min-height:32px; padding:0; }
+.mlb-draft .draft-star[aria-pressed="true"] { color:#b8860b; }
+.mlb-draft .draft-signals { display:flex; flex-wrap:wrap; gap:6px; min-width:220px; }
+.mlb-draft .draft-lean,.mlb-draft .draft-chip { display:inline-block; font-size:12px; line-height:1.3; padding:3px 8px; border:1px solid var(--border); white-space:nowrap; }
+.mlb-draft .draft-lean { font-weight:600; border-color:var(--text); }
+.mlb-draft .draft-lean--breakout { background:#1f7a4d; border-color:#1f7a4d; color:#fff; }
+.mlb-draft .draft-lean--regression { background:#b3412e; border-color:#b3412e; color:#fff; }
+.mlb-draft .draft-lean--steady { font-weight:400; border-color:var(--border); color:var(--secondary); }
+.mlb-draft .draft-chip--up { border-color:#1f7a4d; color:#1f7a4d; }
+.mlb-draft .draft-chip--down { border-color:#b3412e; color:#b3412e; }
+.mlb-draft .draft-empty { padding:24px 10px; color:var(--secondary); }
+
+.mlb-draft .draft-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px; }
+.mlb-draft .draft-actions p { margin:0 auto 0 0; font-size:14px; color:var(--secondary); }
+.mlb-draft .draft-actions button { min-height:44px; padding:10px 16px; border:1px solid var(--text); background:var(--surface); color:var(--text); font:inherit; font-size:14px; cursor:pointer; }
+.mlb-draft .draft-actions button:disabled { opacity:.45; cursor:default; }
+.mlb-draft .draft-method { border-top:1px solid var(--border); padding-top:8px; }
+.mlb-draft .draft-method summary { cursor:pointer; font-size:16px; padding:12px 0; }
+.mlb-draft .draft-method ul { margin:0; padding-inline-start:20px; display:grid; gap:8px; font-size:14px; line-height:1.65; color:var(--secondary); max-width:100ch; }
+.mlb-draft .draft-visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+@media(max-width:800px) {
+  .mlb-draft .draft-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .mlb-draft .draft-summary > div { border-right:0; border-bottom:1px solid var(--border); padding-left:0; }
+  .mlb-draft .draft-summary > div + div { padding-left:0; }
+  .mlb-draft .draft-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:450px) {
+  .mlb-draft { gap:16px; }
+  .mlb-draft .draft-controls { grid-template-columns:minmax(0,1fr); }
+}

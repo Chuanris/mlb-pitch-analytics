@@ -7,6 +7,8 @@ const zhTW = {
   "Models": "模型",
   "Pitch Lab": "投球實驗室",
   "Compare": "投手比較",
+  "Draft": "選秀準備",
+  "Season skill board and change flags for next year's draft": "整季球質排行與年度變化，為明年選秀做準備",
   "Hitters": "打者決策",
   "Daily lineup gaps, category needs, and hitter evidence": "每日先發空缺、類別需求與打者證據",
   "Compare pitchers and next-start strikeout forecasts": "並排比較投手與下一場三振預測",
