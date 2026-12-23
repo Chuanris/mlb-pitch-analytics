@@ -254,6 +254,7 @@ def leaderboard_rows(
         else "Lower expected hard-hit allowed is better"
     )
     if entity_type == "Pitcher":
+        grouped["pitcher_id"] = grouped["pitcher_id"].astype("Int64")
         pitch_counts = (
             scored.groupby(["pitcher_id", "pitch_name"], dropna=False)
             .size()
@@ -267,6 +268,7 @@ def leaderboard_rows(
             pitch_counts[["pitcher_id", "primary_pitch"]], on="pitcher_id", how="left"
         )
     else:
+        grouped["pitcher_id"] = None
         grouped["primary_pitch"] = grouped["pitch_name"]
         grouped["team"] = None
     return grouped[
@@ -274,6 +276,7 @@ def leaderboard_rows(
             "target_key",
             "target",
             "entity_type",
+            "pitcher_id",
             "entity_label",
             "rank",
             "team",

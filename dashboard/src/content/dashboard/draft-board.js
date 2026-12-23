@@ -89,16 +89,25 @@ function newPitches(current, prior) {
     .map(([name]) => name);
 }
 
-// Whiff model rows are keyed by display name; require a team match when two pitchers share a name.
+// Whiff model rows match by pitcher_id when present; legacy snapshots without pitcher_id fall back to name/team.
 function whiffModelLookup(leaderboardRows, ambiguousNames) {
+  const byId = new Map();
   const byName = new Map();
   for (const row of leaderboardRows) {
     if (row.target_key !== 'whiff' || row.entity_type !== 'Pitcher') continue;
+    if (row.pitcher_id != null && row.pitcher_id !== '') {
+      byId.set(String(row.pitcher_id), row);
+      continue;
+    }
     const list = byName.get(row.entity_label) ?? [];
     list.push(row);
     byName.set(row.entity_label, list);
   }
-  return (name, team) => {
+  return (id, name, team) => {
+    if (id != null && id !== '') {
+      const matched = byId.get(String(id));
+      if (matched) return matched;
+    }
     const candidates = byName.get(name) ?? [];
     if (ambiguousNames.has(name)) return candidates.find((row) => row.team === team) ?? null;
     return candidates.length === 1 ? candidates[0] : candidates.find((row) => row.team === team) ?? null;
@@ -171,7 +180,7 @@ export function buildDraftBoard({ pitchRows = [], leaderboardRows = [] } = {}) {
     const priorFastball = fastballOf(priorRaw, fastballName);
     const canCompareVelocity = priorFastball.count >= DRAFT_RULES.priorMinimumFastballs
       && currentFastball.count >= DRAFT_RULES.priorMinimumFastballs;
-    const model = modelFor(pitcher.name, currentSeason.team);
+    const model = modelFor(pitcher.id, pitcher.name, currentSeason.team);
     const row = {
       pitcher_id: pitcher.id,
       pitcher_name: pitcher.name,

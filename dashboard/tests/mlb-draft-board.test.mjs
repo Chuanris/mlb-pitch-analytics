@@ -201,3 +201,45 @@ test('velocity compares the primary fastball by name, so adding a slower fastbal
   assert.ok(Math.abs(mel.velocity_change_mph - 0.2) < 1e-9);
   assert.ok(!mel.signals.some(s => s.key === 'velo_down'));
 });
+
+test('joins whiff model by pitcher_id so same-name same-team pitchers do not collide', () => {
+  const pitchRows = [
+    ...season(805074, 'Marte, Yunior', 2026, { team: 'SEA', whiffs: 90 }),
+    ...season(628708, 'Marte, Yunior', 2026, { team: 'SEA', whiffs: 60 }),
+    ...season(999999, 'Marte, Yunior', 2026, { team: 'SEA', whiffs: 75 }),
+  ];
+  const leaderboardRows = [
+    { ...whiffModel('Marte, Yunior', 'SEA', 0.30, 0.24), pitcher_id: 805074 },
+    { ...whiffModel('Marte, Yunior', 'SEA', 0.20, 0.27), pitcher_id: 628708 },
+  ];
+  const board = buildDraftBoard({ pitchRows, leaderboardRows });
+  const first = board.rows.find(r => r.pitcher_id === 805074);
+  const second = board.rows.find(r => r.pitcher_id === 628708);
+  const unmatched = board.rows.find(r => r.pitcher_id === 999999);
+
+  assert.equal(first.expected_whiff_rate, 0.24);
+  assert.ok(Math.abs(first.whiff_gap_pp - 6) < 1e-9);
+  assert.equal(second.expected_whiff_rate, 0.27);
+  assert.ok(Math.abs(second.whiff_gap_pp - -7) < 1e-9);
+  assert.equal(unmatched.expected_whiff_rate, null);
+  assert.equal(unmatched.whiff_gap_pp, null);
+});
+
+test('legacy leaderboard rows lacking pitcher_id still fall back to name and team without throwing', () => {
+  const pitchRows = [
+    ...season(805074, 'Marte, Yunior', 2026, { team: 'SEA' }),
+    ...season(628708, 'Marte, Yunior', 2026, { team: 'CIN' }),
+  ];
+  const leaderboardRows = [
+    whiffModel('Marte, Yunior', 'SEA', 0.30, 0.25),
+    whiffModel('Marte, Yunior', 'CIN', 0.21, 0.26),
+  ];
+  const board = buildDraftBoard({ pitchRows, leaderboardRows });
+  const sea = board.rows.find(r => r.pitcher_id === 805074);
+  const cin = board.rows.find(r => r.pitcher_id === 628708);
+
+  assert.equal(sea.expected_whiff_rate, 0.25);
+  assert.ok(Math.abs(sea.whiff_gap_pp - 5) < 1e-9);
+  assert.equal(cin.expected_whiff_rate, 0.26);
+  assert.ok(Math.abs(cin.whiff_gap_pp - -5) < 1e-9);
+});

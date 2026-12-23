@@ -169,7 +169,7 @@ def dataframe_rows(frame: pd.DataFrame) -> list[dict]:
 
 def prediction_leaderboard_rows(outputs_dir: Path) -> list[dict]:
     path = outputs_dir / "predictions" / "model_leaderboards.csv"
-    frame = pd.read_csv(path)
+    frame = pd.read_csv(path, dtype={"pitcher_id": "Int64"})
     return dataframe_rows(frame.sort_values(["target_key", "entity_type", "rank"]))
 
 

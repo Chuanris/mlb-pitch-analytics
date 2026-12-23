@@ -17,7 +17,13 @@ from src.model_stats import (
     fit_isotonic_calibrator,
     fit_platt_calibrator,
 )
-from src.score_pitch_models import TARGETS, leaderboard_rows, score_target
+from src.build_dashboard_snapshot import prediction_leaderboard_rows
+from src.score_pitch_models import (
+    TARGETS,
+    build_leaderboards,
+    leaderboard_rows,
+    score_target,
+)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +126,60 @@ class PitchModelScoringTests(unittest.TestCase):
         rows = leaderboard_rows(frame, TARGETS["hard_hit"], "Pitcher", 2)
         self.assertEqual(rows.iloc[0]["entity_label"], "A")
         self.assertGreater(rows.iloc[0]["model_edge_pp"], 0)
+
+    def test_leaderboard_rows_include_pitcher_id_and_separate_same_name_pitchers(self):
+        frame = pd.DataFrame(
+            {
+                "pitcher_id": [805074, 805074, 628708, 628708],
+                "pitcher_name": ["Marte, Yunior"] * 4,
+                "pitcher_team": ["SEA"] * 4,
+                "pitch_name": ["4-Seam Fastball", "4-Seam Fastball", "Slider", "Slider"],
+                "pitch_type": ["FF", "FF", "SL", "SL"],
+                "actual_event": [1, 1, 0, 0],
+                "predicted_probability": [0.7, 0.7, 0.2, 0.2],
+                "release_speed": [96.0, 96.0, 85.0, 85.0],
+                "game_date": pd.to_datetime(["2026-07-01"] * 4),
+            }
+        )
+        pitcher_rows = leaderboard_rows(frame, TARGETS["whiff"], "Pitcher", 2)
+        self.assertIn("pitcher_id", pitcher_rows.columns)
+        self.assertEqual(pitcher_rows["pitcher_id"].tolist(), [805074, 628708])
+        self.assertEqual(pitcher_rows["entity_label"].tolist(), ["Marte, Yunior", "Marte, Yunior"])
+
+        pitch_type_rows = leaderboard_rows(frame, TARGETS["whiff"], "Pitch type", 2)
+        self.assertIn("pitcher_id", pitch_type_rows.columns)
+        self.assertEqual(len(pitch_type_rows), 2)
+        self.assertTrue(all(value is None for value in pitch_type_rows["pitcher_id"]))
+
+    def test_prediction_leaderboard_rows_preserves_integer_pitcher_id_across_csv_round_trip(self):
+        whiff_frame = pd.DataFrame(
+            {
+                "pitcher_id": [805074] * 500 + [628708] * 500,
+                "pitcher_name": ["Marte, Yunior"] * 1000,
+                "pitcher_team": ["SEA"] * 1000,
+                "pitch_name": ["4-Seam Fastball"] * 500 + ["Slider"] * 500,
+                "pitch_type": ["FF"] * 500 + ["SL"] * 500,
+                "actual_event": [1] * 500 + [0] * 500,
+                "predicted_probability": [0.7] * 500 + [0.2] * 500,
+                "release_speed": [96.0] * 500 + [85.0] * 500,
+                "game_date": pd.to_datetime(["2026-07-01"] * 1000),
+            }
+        )
+        leaderboards = build_leaderboards({"whiff": whiff_frame})
+        with tempfile.TemporaryDirectory() as tmp:
+            outputs_dir = Path(tmp)
+            pred_dir = outputs_dir / "predictions"
+            pred_dir.mkdir(parents=True, exist_ok=True)
+            leaderboards.to_csv(pred_dir / "model_leaderboards.csv", index=False)
+            rows = prediction_leaderboard_rows(outputs_dir)
+
+        pitcher_rows = [row for row in rows if row["entity_type"] == "Pitcher"]
+        pitch_type_rows = [row for row in rows if row["entity_type"] == "Pitch type"]
+        self.assertEqual([row["pitcher_id"] for row in pitcher_rows], [805074, 628708])
+        self.assertTrue(all(type(row["pitcher_id"]) is int for row in pitcher_rows))
+        self.assertEqual(len(pitch_type_rows), 2)
+        self.assertTrue(all(row["pitcher_id"] is None for row in pitch_type_rows))
+
 
     def test_score_target_applies_hard_hit_calibrator_when_accepted(self):
         for method, fitter in (
