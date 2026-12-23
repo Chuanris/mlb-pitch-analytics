@@ -433,6 +433,114 @@ CHECKS = [
         """,
         True,
     ),
+    (
+        "run_value_training_rows_match_non_null_delta_run_exp",
+        """
+        SELECT
+            (SELECT COUNT(*) FROM gold.training_pitch_run_value)
+            =
+            (SELECT COUNT(*) FROM silver.fact_pitch WHERE delta_run_exp IS NOT NULL)
+        """,
+        True,
+    ),
+    (
+        "run_value_training_target_not_null",
+        "SELECT COUNT(*) = 0 FROM gold.training_pitch_run_value WHERE target_run_exp IS NULL",
+        True,
+    ),
+    (
+        "run_value_training_excludes_outcome_columns",
+        """
+        SELECT COUNT(*) = 0
+        FROM information_schema.columns
+        WHERE table_schema = 'gold'
+          AND table_name = 'training_pitch_run_value'
+          AND column_name IN (
+              'pitch_description', 'plate_appearance_event', 'launch_speed',
+              'launch_angle', 'bat_speed', 'swing_length', 'miss_distance',
+              'estimated_woba', 'delta_run_exp', 'post_home_score',
+              'post_away_score', 'pitcher_days_until_next_game',
+              'swing_flag', 'whiff_flag', 'batted_ball_flag', 'hard_hit_flag'
+          )
+        """,
+        True,
+    ),
+    (
+        "pregame_fastball_baseline_is_constant_within_game",
+        """
+        SELECT COUNT(*) = 0
+        FROM (
+            SELECT game_pk, pitcher_id
+            FROM gold.pitch_model_features
+            GROUP BY game_pk, pitcher_id
+            HAVING
+                (MAX(release_speed - velo_diff_vs_ff) - MIN(release_speed - velo_diff_vs_ff)) > 1e-9
+                OR (MAX(vertical_movement - ivb_diff_vs_ff) - MIN(vertical_movement - ivb_diff_vs_ff)) > 1e-9
+                OR (MAX(pfx_x_arm_side - hb_diff_vs_ff) - MIN(pfx_x_arm_side - hb_diff_vs_ff)) > 1e-9
+                OR (
+                    COUNT(*) FILTER (WHERE release_speed IS NOT NULL AND velo_diff_vs_ff IS NULL) > 0
+                    AND COUNT(*) FILTER (WHERE velo_diff_vs_ff IS NOT NULL) > 0
+                )
+                OR (
+                    COUNT(*) FILTER (WHERE vertical_movement IS NOT NULL AND ivb_diff_vs_ff IS NULL) > 0
+                    AND COUNT(*) FILTER (WHERE ivb_diff_vs_ff IS NOT NULL) > 0
+                )
+                OR (
+                    COUNT(*) FILTER (WHERE pfx_x_arm_side IS NOT NULL AND hb_diff_vs_ff IS NULL) > 0
+                    AND COUNT(*) FILTER (WHERE hb_diff_vs_ff IS NOT NULL) > 0
+                )
+        ) AS changed_within_game
+        """,
+        True,
+    ),
+    (
+        "pregame_fastball_baseline_excludes_first_observed_pitcher_game",
+        """
+        WITH pitcher_first AS (
+            SELECT
+                pitcher_id,
+                game_pk AS first_game_pk
+            FROM (
+                SELECT DISTINCT
+                    pitcher_id,
+                    game_pk,
+                    COALESCE(game_datetime_utc, CAST(game_date AS TIMESTAMPTZ)) AS effective_game_ts
+                FROM gold.pitch_model_features
+            )
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY pitcher_id
+                ORDER BY effective_game_ts, game_pk
+            ) = 1
+        )
+        SELECT COUNT(*) = 0
+        FROM gold.pitch_model_features AS features
+        JOIN pitcher_first USING (pitcher_id)
+        WHERE features.game_pk = pitcher_first.first_game_pk
+          AND (
+              features.velo_diff_vs_ff IS NOT NULL
+              OR features.ivb_diff_vs_ff IS NOT NULL
+              OR features.hb_diff_vs_ff IS NOT NULL
+          )
+        """,
+        True,
+    ),
+    (
+        "physics_handedness_flags_and_mirroring_valid",
+        """
+        SELECT COUNT(*) = 0
+        FROM silver.fact_pitch
+        WHERE (
+            batter_stand IN ('L', 'R')
+            AND pitcher_throws IN ('L', 'R')
+            AND same_hand_flag <> CASE WHEN batter_stand = pitcher_throws THEN 1 ELSE 0 END
+        )
+           OR (batter_stand = 'L' AND plate_x IS NOT NULL AND ABS(plate_x_batter_rel + plate_x) > 1e-9)
+           OR (batter_stand = 'R' AND plate_x IS NOT NULL AND ABS(plate_x_batter_rel - plate_x) > 1e-9)
+           OR (pitcher_throws = 'L' AND horizontal_movement IS NOT NULL AND ABS(pfx_x_arm_side + horizontal_movement) > 1e-9)
+           OR (pitcher_throws = 'R' AND horizontal_movement IS NOT NULL AND ABS(pfx_x_arm_side - horizontal_movement) > 1e-9)
+        """,
+        True,
+    ),
 ]
 
 

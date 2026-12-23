@@ -62,6 +62,7 @@ class DatabaseQualityTests(unittest.TestCase):
         self.assertIn(("gold", "pitch_model_features"), tables)
         self.assertIn(("gold", "training_pitch_whiff"), tables)
         self.assertIn(("gold", "training_pitch_hard_hit"), tables)
+        self.assertIn(("gold", "training_pitch_run_value"), tables)
 
     def test_pitch_id_is_unique(self):
         total, distinct_total = self.connection.execute(
@@ -306,6 +307,539 @@ class DatabaseQualityTests(unittest.TestCase):
             """
         ).fetchone()[0]
         self.assertEqual(invalid, 0)
+
+
+class PhysicsAndRunValueFeatureTests(unittest.TestCase):
+    @staticmethod
+    def _build_fixture(pitches: list[dict], games: list[dict]) -> duckdb.DuckDBPyConnection:
+        con = duckdb.connect(":memory:")
+        con.execute("CREATE SCHEMA bronze; CREATE SCHEMA silver; CREATE SCHEMA gold; CREATE SCHEMA metadata;")
+        con.execute(
+            """
+            CREATE TABLE metadata.pipeline_ranges (
+                season INTEGER,
+                start_date DATE,
+                end_date DATE,
+                chunk_days INTEGER,
+                latest_complete_day BOOLEAN
+            )
+            """
+        )
+        con.execute(
+            "INSERT INTO metadata.pipeline_ranges VALUES (2025, DATE '2025-03-01', DATE '2025-10-01', 7, FALSE)"
+        )
+        con.execute(
+            """
+            CREATE TABLE silver.fact_game_context (
+                game_pk BIGINT,
+                official_date DATE,
+                game_status VARCHAR,
+                game_datetime_utc TIMESTAMPTZ,
+                game_datetime_local VARCHAR,
+                local_start_hour DOUBLE,
+                local_start_hour_sin DOUBLE,
+                local_start_hour_cos DOUBLE,
+                local_day_of_week INTEGER,
+                local_month INTEGER,
+                weekend_flag INTEGER,
+                day_night VARCHAR,
+                venue_id BIGINT,
+                venue_name VARCHAR,
+                time_zone_id VARCHAR,
+                latitude DOUBLE,
+                longitude DOUBLE,
+                elevation_ft DOUBLE,
+                roof_type VARCHAR,
+                turf_type VARCHAR,
+                temperature_f DOUBLE,
+                weather_condition VARCHAR,
+                wind_speed_mph DOUBLE,
+                wind_direction VARCHAR,
+                wind_out_flag INTEGER,
+                wind_in_flag INTEGER,
+                crosswind_flag INTEGER,
+                indoor_flag INTEGER
+            )
+            """
+        )
+        for g in games:
+            con.execute(
+                """
+                INSERT INTO silver.fact_game_context VALUES (
+                    ?, CAST(? AS DATE), 'Final', CAST(? AS TIMESTAMPTZ), '2025-04-01T19:00:00',
+                    19.0, -0.96, 0.25, 2, 4, 0, 'night', 1, 'Test Park', 'America/New_York',
+                    40.7, -74.0, 50.0, 'Open', 'Grass', 70.0, 'Clear', 8.0, 'Out to CF', 1, 0, 0, 0
+                )
+                """,
+                [g["game_pk"], g["game_date"], g.get("game_datetime_utc")],
+            )
+
+        con.execute(
+            """
+            CREATE TABLE bronze.raw_statcast (
+                game_pk BIGINT,
+                game_date VARCHAR,
+                game_year INTEGER,
+                at_bat_number INTEGER,
+                pitch_number INTEGER,
+                inning INTEGER,
+                inning_topbot VARCHAR,
+                pitcher BIGINT,
+                player_name VARCHAR,
+                home_team VARCHAR,
+                away_team VARCHAR,
+                batter BIGINT,
+                stand VARCHAR,
+                p_throws VARCHAR,
+                pitch_type VARCHAR,
+                pitch_name VARCHAR,
+                balls INTEGER,
+                strikes INTEGER,
+                description VARCHAR,
+                events VARCHAR,
+                zone INTEGER,
+                release_speed DOUBLE,
+                effective_speed DOUBLE,
+                release_spin_rate DOUBLE,
+                spin_axis DOUBLE,
+                release_pos_x DOUBLE,
+                release_pos_y DOUBLE,
+                release_pos_z DOUBLE,
+                release_extension DOUBLE,
+                arm_angle DOUBLE,
+                pfx_x DOUBLE,
+                pfx_z DOUBLE,
+                plate_x DOUBLE,
+                plate_z DOUBLE,
+                sz_top DOUBLE,
+                sz_bot DOUBLE,
+                outs_when_up INTEGER,
+                on_1b BIGINT,
+                on_2b BIGINT,
+                on_3b BIGINT,
+                bat_score INTEGER,
+                fld_score INTEGER,
+                n_thruorder_pitcher INTEGER,
+                pitcher_days_since_prev_game DOUBLE,
+                batter_days_since_prev_game DOUBLE,
+                age_pit DOUBLE,
+                age_bat DOUBLE,
+                launch_speed DOUBLE,
+                launch_angle DOUBLE,
+                estimated_woba_using_speedangle DOUBLE,
+                delta_run_exp DOUBLE,
+                game_type VARCHAR,
+                source_start_date VARCHAR,
+                source_end_date VARCHAR,
+                loaded_at_utc VARCHAR
+            )
+            """
+        )
+        defaults = {
+            "game_year": 2025,
+            "inning": 1,
+            "inning_topbot": "Top",
+            "player_name": "Pitcher, Test",
+            "home_team": "NYY",
+            "away_team": "BOS",
+            "batter": 2001,
+            "stand": "R",
+            "p_throws": "R",
+            "pitch_type": "FF",
+            "pitch_name": "4-Seam Fastball",
+            "balls": 0,
+            "strikes": 0,
+            "description": "swinging_strike",
+            "events": None,
+            "zone": 5,
+            "release_speed": 95.0,
+            "effective_speed": 95.5,
+            "release_spin_rate": 2300.0,
+            "spin_axis": 210.0,
+            "release_pos_x": -1.5,
+            "release_pos_y": 54.0,
+            "release_pos_z": 6.0,
+            "release_extension": 6.5,
+            "arm_angle": 42.0,
+            "pfx_x": -0.6,
+            "pfx_z": 1.4,
+            "plate_x": 0.0,
+            "plate_z": 2.5,
+            "sz_top": 3.5,
+            "sz_bot": 1.5,
+            "outs_when_up": 0,
+            "on_1b": None,
+            "on_2b": None,
+            "on_3b": None,
+            "bat_score": 0,
+            "fld_score": 0,
+            "n_thruorder_pitcher": 1,
+            "pitcher_days_since_prev_game": 5.0,
+            "batter_days_since_prev_game": 1.0,
+            "age_pit": 28.0,
+            "age_bat": 27.0,
+            "launch_speed": None,
+            "launch_angle": None,
+            "estimated_woba_using_speedangle": None,
+            "delta_run_exp": -0.05,
+            "game_type": "R",
+            "source_start_date": "2025-04-01",
+            "source_end_date": "2025-04-07",
+            "loaded_at_utc": "2025-04-08T00:00:00Z",
+        }
+        columns = [
+            "game_pk", "game_date", "game_year", "at_bat_number", "pitch_number",
+            "inning", "inning_topbot", "pitcher", "player_name", "home_team", "away_team",
+            "batter", "stand", "p_throws", "pitch_type", "pitch_name", "balls", "strikes",
+            "description", "events", "zone", "release_speed", "effective_speed",
+            "release_spin_rate", "spin_axis", "release_pos_x", "release_pos_y",
+            "release_pos_z", "release_extension", "arm_angle", "pfx_x", "pfx_z",
+            "plate_x", "plate_z", "sz_top", "sz_bot", "outs_when_up", "on_1b", "on_2b",
+            "on_3b", "bat_score", "fld_score", "n_thruorder_pitcher",
+            "pitcher_days_since_prev_game", "batter_days_since_prev_game", "age_pit",
+            "age_bat", "launch_speed", "launch_angle", "estimated_woba_using_speedangle",
+            "delta_run_exp", "game_type", "source_start_date", "source_end_date",
+            "loaded_at_utc",
+        ]
+        placeholders = ", ".join(["?"] * len(columns))
+        for p in pitches:
+            row = {**defaults, **p}
+            con.execute(
+                f"INSERT INTO bronze.raw_statcast VALUES ({placeholders})",
+                [row[col] for col in columns],
+            )
+
+        con.execute((PROJECT_ROOT / "sql" / "01_build_silver.sql").read_text(encoding="utf-8"))
+        con.execute((PROJECT_ROOT / "sql" / "02_build_gold.sql").read_text(encoding="utf-8"))
+        return con
+
+    def test_physics_features_mirror_handedness_and_exclude_delta_run_exp_from_whiff_and_hard_hit(self):
+        games = [
+            {"game_pk": 1001, "game_date": "2025-04-01", "game_datetime_utc": "2025-04-01T23:00:00Z"},
+        ]
+        pitches = [
+            # RHP vs RHB, dead center inside zone, pitch 1 of AB 1
+            {
+                "game_pk": 1001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 101, "batter": 201, "p_throws": "R", "stand": "R",
+                "pitch_type": "FF", "description": "swinging_strike",
+                "release_pos_x": -1.5, "release_pos_z": 6.0,
+                "pfx_x": -0.60, "pfx_z": 1.40,
+                "plate_x": 0.50, "plate_z": 2.50, "sz_bot": 1.50, "sz_top": 3.50,
+                "delta_run_exp": -0.07,
+            },
+            # RHP vs LHB (plate_x flips sign), outside corner (dx=0.30, dz=0.40 -> 0.50), pitch 2 of AB 1 (tunnel delta=0.50)
+            {
+                "game_pk": 1001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 101, "batter": 202, "p_throws": "R", "stand": "L",
+                "pitch_type": "SL", "description": "hit_into_play", "events": "single",
+                "launch_speed": 98.0, "launch_angle": 12.0, "estimated_woba_using_speedangle": 0.55,
+                "release_pos_x": -1.2, "release_pos_z": 6.4,
+                "pfx_x": 0.40, "pfx_z": 0.10,
+                "plate_x": 1.13, "plate_z": 3.90, "sz_bot": 1.50, "sz_top": 3.50,
+                "zone": 12, "delta_run_exp": 0.42,
+            },
+            # LHP vs LHB (both plate_x and pfx_x flip sign), on exact zone edge (dist = 0.0), pitch 1 of AB 2
+            {
+                "game_pk": 1001, "game_date": "2025-04-01", "at_bat_number": 2, "pitch_number": 1,
+                "pitcher": 102, "batter": 202, "p_throws": "L", "stand": "L",
+                "pitch_type": "FF", "description": "called_strike",
+                "release_pos_x": 1.8, "release_pos_z": 5.9,
+                "pfx_x": 0.60, "pfx_z": 1.35,
+                "plate_x": 0.83, "plate_z": 2.50, "sz_bot": 1.50, "sz_top": 3.50,
+                "delta_run_exp": -0.04,
+            },
+            # LHP vs RHB (pfx_x flips sign, plate_x unchanged), invalid zone (sz_top <= sz_bot -> NULL dist), NULL delta_run_exp
+            {
+                "game_pk": 1001, "game_date": "2025-04-01", "at_bat_number": 3, "pitch_number": 1,
+                "pitcher": 102, "batter": 201, "p_throws": "L", "stand": "R",
+                "pitch_type": "SL", "description": "ball",
+                "release_pos_x": 1.8, "release_pos_z": 5.9,
+                "pfx_x": -0.45, "pfx_z": 0.20,
+                "plate_x": -0.30, "plate_z": 2.00, "sz_bot": 3.00, "sz_top": 2.00,
+                "zone": 13, "delta_run_exp": None,
+            },
+        ]
+        con = self._build_fixture(pitches, games)
+        self.addCleanup(con.close)
+
+        rows = {
+            row[0]: row[1:]
+            for row in con.execute(
+                """
+                SELECT
+                    pitch_id, same_hand_flag, plate_x_batter_rel, pfx_x_arm_side,
+                    dist_from_zone_edge, delta_run_exp
+                FROM silver.fact_pitch
+                """
+            ).fetchall()
+        }
+        # RHP vs RHB: inside zone (min(0.83 - 0.50, 1.0, 1.0) = 0.33 -> -0.33)
+        self.assertEqual(rows["1001-1-1"][0], 1)
+        self.assertAlmostEqual(rows["1001-1-1"][1], 0.50, places=6)
+        self.assertAlmostEqual(rows["1001-1-1"][2], -0.60, places=6)
+        self.assertAlmostEqual(rows["1001-1-1"][3], -0.33, places=6)
+        self.assertAlmostEqual(rows["1001-1-1"][4], -0.07, places=6)
+
+        # RHP vs LHB: plate_x flipped, corner outside zone dist = sqrt(0.3^2 + 0.4^2) = 0.5
+        self.assertEqual(rows["1001-1-2"][0], 0)
+        self.assertAlmostEqual(rows["1001-1-2"][1], -1.13, places=6)
+        self.assertAlmostEqual(rows["1001-1-2"][2], 0.40, places=6)
+        self.assertAlmostEqual(rows["1001-1-2"][3], 0.50, places=6)
+        self.assertAlmostEqual(rows["1001-1-2"][4], 0.42, places=6)
+
+        # LHP vs LHB: both plate_x and pfx_x flipped, on exact edge -> 0.0
+        self.assertEqual(rows["1001-2-1"][0], 1)
+        self.assertAlmostEqual(rows["1001-2-1"][1], -0.83, places=6)
+        self.assertAlmostEqual(rows["1001-2-1"][2], -0.60, places=6)
+        self.assertAlmostEqual(rows["1001-2-1"][3], 0.0, places=6)
+
+        # LHP vs RHB: pfx_x flipped, plate_x unchanged, invalid sz -> NULL dist, NULL delta_run_exp
+        self.assertEqual(rows["1001-3-1"][0], 0)
+        self.assertAlmostEqual(rows["1001-3-1"][1], -0.30, places=6)
+        self.assertAlmostEqual(rows["1001-3-1"][2], 0.45, places=6)
+        self.assertIsNone(rows["1001-3-1"][3])
+        self.assertIsNone(rows["1001-3-1"][4])
+
+        # Tunnel release delta: NULL on pitch 1 of AB, 0.50 on pitch 2 of AB 1, NULL on pitch 1 of AB 2
+        tunnels = dict(
+            con.execute(
+                "SELECT pitch_id, tunnel_release_delta FROM gold.pitch_model_features"
+            ).fetchall()
+        )
+        self.assertIsNone(tunnels["1001-1-1"])
+        self.assertAlmostEqual(tunnels["1001-1-2"], 0.50, places=6)
+        self.assertIsNone(tunnels["1001-2-1"])
+
+        # delta_run_exp must be excluded from pitch_model_features, whiff, and hard_hit
+        for table in ("gold.pitch_model_features", "gold.training_pitch_whiff", "gold.training_pitch_hard_hit"):
+            cols = {row[0] for row in con.execute(f"DESCRIBE {table}").fetchall()}
+            self.assertNotIn("delta_run_exp", cols, f"{table} leaked delta_run_exp")
+
+        # gold.training_pitch_run_value keeps only non-null delta_run_exp as target_run_exp and excludes outcomes
+        rv_cols = {row[0] for row in con.execute("DESCRIBE gold.training_pitch_run_value").fetchall()}
+        self.assertIn("target_run_exp", rv_cols)
+        for required_col in (
+            "same_hand_flag", "plate_x_batter_rel", "pfx_x_arm_side", "dist_from_zone_edge",
+            "tunnel_release_delta", "velo_diff_vs_ff", "ivb_diff_vs_ff", "hb_diff_vs_ff",
+        ):
+            self.assertIn(required_col, rv_cols)
+        forbidden_outcomes = {
+            "delta_run_exp", "pitch_description", "plate_appearance_event",
+            "launch_speed", "launch_angle", "estimated_woba",
+            "swing_flag", "whiff_flag", "batted_ball_flag", "hard_hit_flag",
+        }
+        self.assertFalse(rv_cols.intersection(forbidden_outcomes))
+
+        rv_rows = dict(
+            con.execute(
+                "SELECT pitch_id, target_run_exp FROM gold.training_pitch_run_value"
+            ).fetchall()
+        )
+        self.assertEqual(set(rv_rows.keys()), {"1001-1-1", "1001-1-2", "1001-2-1"})
+        self.assertAlmostEqual(rv_rows["1001-1-2"], 0.42, places=6)
+
+    def test_pregame_fastball_baseline_is_constant_within_game_and_handles_cold_start(self):
+        games = [
+            {"game_pk": 2001, "game_date": "2025-04-01", "game_datetime_utc": "2025-04-01T23:00:00Z"},
+            {"game_pk": 2002, "game_date": "2025-04-06", "game_datetime_utc": "2025-04-06T23:00:00Z"},
+            {"game_pk": 2003, "game_date": "2025-04-11", "game_datetime_utc": "2025-04-11T23:00:00Z"},
+        ]
+        pitches = [
+            # Pitcher 301 (RHP) Game 1: FF (95, 1.4, -0.6) then SL (84, 0.1, 0.4) -> BOTH must be NULL (no same-game leak)
+            {
+                "game_pk": 2001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 301, "p_throws": "R", "pitch_type": "FF",
+                "release_speed": 95.0, "pfx_z": 1.4, "pfx_x": -0.6,
+            },
+            {
+                "game_pk": 2001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 301, "p_throws": "R", "pitch_type": "SL",
+                "release_speed": 84.0, "pfx_z": 0.1, "pfx_x": 0.4,
+            },
+            # Pitcher 301 Game 2: FF (99, 1.6, -0.8) then SL (85, 0.2, 0.5) -> BOTH must use Game 1 baseline (95, 1.4, -0.6)
+            {
+                "game_pk": 2002, "game_date": "2025-04-06", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 301, "p_throws": "R", "pitch_type": "FF",
+                "release_speed": 99.0, "pfx_z": 1.6, "pfx_x": -0.8,
+            },
+            {
+                "game_pk": 2002, "game_date": "2025-04-06", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 301, "p_throws": "R", "pitch_type": "SL",
+                "release_speed": 85.0, "pfx_z": 0.2, "pfx_x": 0.5,
+            },
+            # Pitcher 301 Game 3: SL (86, 0.0, 0.3) -> uses average of Game 1 + Game 2 FFs = (97.0, 1.5, -0.7)
+            {
+                "game_pk": 2003, "game_date": "2025-04-11", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 301, "p_throws": "R", "pitch_type": "SL",
+                "release_speed": 86.0, "pfx_z": 0.0, "pfx_x": 0.3,
+            },
+            # Pitcher 302 (RHP) throws 0 fastballs in Game 1 (only SL), then FF+SL in Game 2 -> still NULL in Game 2
+            {
+                "game_pk": 2001, "game_date": "2025-04-01", "at_bat_number": 2, "pitch_number": 1,
+                "pitcher": 302, "p_throws": "R", "pitch_type": "SL",
+                "release_speed": 83.0, "pfx_z": 0.2, "pfx_x": 0.5,
+            },
+            {
+                "game_pk": 2002, "game_date": "2025-04-06", "at_bat_number": 2, "pitch_number": 1,
+                "pitcher": 302, "p_throws": "R", "pitch_type": "FF",
+                "release_speed": 94.0, "pfx_z": 1.3, "pfx_x": -0.5,
+            },
+            {
+                "game_pk": 2002, "game_date": "2025-04-06", "at_bat_number": 2, "pitch_number": 2,
+                "pitcher": 302, "p_throws": "R", "pitch_type": "SL",
+                "release_speed": 84.0, "pfx_z": 0.1, "pfx_x": 0.4,
+            },
+            # Pitcher 303 (LHP) throws only SI in Game 1 (no FF) -> Game 2 falls back to SI with LHP-mirrored pfx_x_arm_side
+            {
+                "game_pk": 2001, "game_date": "2025-04-01", "at_bat_number": 3, "pitch_number": 1,
+                "pitcher": 303, "p_throws": "L", "pitch_type": "SI",
+                "release_speed": 92.0, "pfx_z": 0.8, "pfx_x": 1.2,
+            },
+            {
+                "game_pk": 2002, "game_date": "2025-04-06", "at_bat_number": 3, "pitch_number": 1,
+                "pitcher": 303, "p_throws": "L", "pitch_type": "SL",
+                "release_speed": 82.0, "pfx_z": 0.0, "pfx_x": -0.4,
+            },
+            # Pitcher 304 (RHP) throws only FC in Game 1 -> Game 2 falls back to FC
+            {
+                "game_pk": 2001, "game_date": "2025-04-01", "at_bat_number": 4, "pitch_number": 1,
+                "pitcher": 304, "p_throws": "R", "pitch_type": "FC",
+                "release_speed": 90.0, "pfx_z": 0.6, "pfx_x": 0.2,
+            },
+            {
+                "game_pk": 2002, "game_date": "2025-04-06", "at_bat_number": 4, "pitch_number": 1,
+                "pitcher": 304, "p_throws": "R", "pitch_type": "CU",
+                "release_speed": 78.0, "pfx_z": -0.9, "pfx_x": 0.6,
+            },
+        ]
+        con = self._build_fixture(pitches, games)
+        self.addCleanup(con.close)
+
+        diffs = {
+            row[0]: row[1:]
+            for row in con.execute(
+                """
+                SELECT pitch_id, velo_diff_vs_ff, ivb_diff_vs_ff, hb_diff_vs_ff
+                FROM gold.pitch_model_features
+                """
+            ).fetchall()
+        }
+        # Pitcher 301 Game 1: cold start -> all NULL
+        self.assertEqual(diffs["2001-1-1"], (None, None, None))
+        self.assertEqual(diffs["2001-1-2"], (None, None, None))
+
+        # Pitcher 301 Game 2: frozen at Game 1 FF (95.0, 1.4, -0.6)
+        self.assertAlmostEqual(diffs["2002-1-1"][0], 4.0, places=6)
+        self.assertAlmostEqual(diffs["2002-1-1"][1], 0.2, places=6)
+        self.assertAlmostEqual(diffs["2002-1-1"][2], -0.2, places=6)
+        self.assertAlmostEqual(diffs["2002-1-2"][0], -10.0, places=6)
+        self.assertAlmostEqual(diffs["2002-1-2"][1], -1.2, places=6)
+        self.assertAlmostEqual(diffs["2002-1-2"][2], 1.1, places=6)
+
+        # Pitcher 301 Game 3: average of Game 1 + Game 2 FFs (97.0, 1.5, -0.7)
+        self.assertAlmostEqual(diffs["2003-1-1"][0], -11.0, places=6)
+        self.assertAlmostEqual(diffs["2003-1-1"][1], -1.5, places=6)
+        self.assertAlmostEqual(diffs["2003-1-1"][2], 1.0, places=6)
+
+        # Pitcher 302 Game 2: 0 prior fastballs -> NULL for both pitches
+        self.assertEqual(diffs["2002-2-1"], (None, None, None))
+        self.assertEqual(diffs["2002-2-2"], (None, None, None))
+
+        # Pitcher 303 (LHP) Game 2: SI fallback with mirrored pfx_x_arm_side (-(-0.4) - (-1.2) = +1.6)
+        self.assertAlmostEqual(diffs["2002-3-1"][0], -10.0, places=6)
+        self.assertAlmostEqual(diffs["2002-3-1"][1], -0.8, places=6)
+        self.assertAlmostEqual(diffs["2002-3-1"][2], 1.6, places=6)
+
+        # Pitcher 304 Game 2: FC fallback
+        self.assertAlmostEqual(diffs["2002-4-1"][0], -12.0, places=6)
+        self.assertAlmostEqual(diffs["2002-4-1"][1], -1.5, places=6)
+        self.assertAlmostEqual(diffs["2002-4-1"][2], 0.4, places=6)
+
+        # Also verify NULL game_datetime_utc fallback uses game_date without crashing
+        games_null_ts = [
+            {"game_pk": 3001, "game_date": "2025-04-01", "game_datetime_utc": None},
+            {"game_pk": 3002, "game_date": "2025-04-06", "game_datetime_utc": None},
+        ]
+        pitches_null_ts = [
+            {
+                "game_pk": 3001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 401, "p_throws": "R", "pitch_type": "FF",
+                "release_speed": 96.0, "pfx_z": 1.5, "pfx_x": -0.5,
+            },
+            {
+                "game_pk": 3002, "game_date": "2025-04-06", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 401, "p_throws": "R", "pitch_type": "SL",
+                "release_speed": 85.0, "pfx_z": 0.2, "pfx_x": 0.4,
+            },
+        ]
+        con_null = self._build_fixture(pitches_null_ts, games_null_ts)
+        self.addCleanup(con_null.close)
+        null_ts_diffs = dict(
+            con_null.execute(
+                "SELECT pitch_id, velo_diff_vs_ff FROM gold.pitch_model_features"
+            ).fetchall()
+        )
+        self.assertIsNone(null_ts_diffs["3001-1-1"])
+        self.assertAlmostEqual(null_ts_diffs["3002-1-1"], -11.0, places=6)
+
+    def test_validate_data_checks_cover_run_value_and_pregame_fastball_baseline(self):
+        from src.validate_data import CHECKS
+
+        check_map = {name: (query, expected) for name, query, expected in CHECKS}
+        required_checks = {
+            "run_value_training_rows_match_non_null_delta_run_exp",
+            "run_value_training_target_not_null",
+            "run_value_training_excludes_outcome_columns",
+            "pregame_fastball_baseline_is_constant_within_game",
+            "pregame_fastball_baseline_excludes_first_observed_pitcher_game",
+            "physics_handedness_flags_and_mirroring_valid",
+        }
+        self.assertTrue(required_checks.issubset(check_map.keys()))
+
+        games = [
+            {"game_pk": 4001, "game_date": "2025-04-01", "game_datetime_utc": "2025-04-01T23:00:00Z"},
+            {"game_pk": 4002, "game_date": "2025-04-06", "game_datetime_utc": "2025-04-06T23:00:00Z"},
+        ]
+        pitches = [
+            {
+                "game_pk": 4001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 501, "batter": 601, "p_throws": "R", "stand": "R", "pitch_type": "FF",
+                "description": "swinging_strike", "release_speed": 95.0, "pfx_z": 1.4, "pfx_x": -0.6,
+                "delta_run_exp": -0.06,
+            },
+            {
+                "game_pk": 4001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 501, "batter": 601, "p_throws": "R", "stand": "R", "pitch_type": "SL",
+                "description": "hit_into_play", "events": "single", "launch_speed": 97.0,
+                "release_speed": 84.0, "pfx_z": 0.1, "pfx_x": 0.4, "delta_run_exp": 0.35,
+            },
+            {
+                "game_pk": 4002, "game_date": "2025-04-06", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 501, "batter": 602, "p_throws": "R", "stand": "L", "pitch_type": "FF",
+                "description": "swinging_strike", "release_speed": 97.0, "pfx_z": 1.5, "pfx_x": -0.7,
+                "delta_run_exp": -0.05,
+            },
+            {
+                "game_pk": 4002, "game_date": "2025-04-06", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 501, "batter": 602, "p_throws": "R", "stand": "L", "pitch_type": "SL",
+                "description": "hit_into_play", "events": "field_out", "launch_speed": 85.0,
+                "release_speed": 85.0, "pfx_z": 0.2, "pfx_x": 0.5, "delta_run_exp": -0.22,
+            },
+        ]
+        con = self._build_fixture(pitches, games)
+        self.addCleanup(con.close)
+
+        for name, query, expected in CHECKS:
+            observed = con.execute(query).fetchone()[0]
+            self.assertEqual(observed, expected, f"SQL quality check failed: {name}")
+
+        # Negative test: mutating velo_diff_vs_ff mid-game must fail constancy check
+        con.execute(
+            "UPDATE gold.pitch_model_features SET velo_diff_vs_ff = velo_diff_vs_ff + 1.5 WHERE pitch_id = '4002-1-2'"
+        )
+        constancy_query, _ = check_map["pregame_fastball_baseline_is_constant_within_game"]
+        self.assertFalse(con.execute(constancy_query).fetchone()[0])
 
 
 if __name__ == "__main__":

@@ -40,6 +40,11 @@ WITH cleaned AS (
         CASE WHEN inning_topbot = 'Top' THEN away_team ELSE home_team END AS batter_team,
         CAST(stand AS VARCHAR) AS batter_stand,
         CAST(p_throws AS VARCHAR) AS pitcher_throws,
+        CASE
+            WHEN stand IS NULL OR p_throws IS NULL THEN NULL
+            WHEN stand = p_throws THEN 1
+            ELSE 0
+        END AS same_hand_flag,
         CAST(pitch_type AS VARCHAR) AS pitch_type,
         COALESCE(mapping.pitch_name_standard, CAST(raw.pitch_name AS VARCHAR), CAST(pitch_type AS VARCHAR)) AS pitch_name,
         COALESCE(mapping.pitch_family, 'Other') AS pitch_family,
@@ -103,14 +108,52 @@ WITH cleaned AS (
         CAST(arm_angle AS DOUBLE) AS arm_angle,
         CAST(pfx_x AS DOUBLE) AS horizontal_movement,
         CAST(pfx_z AS DOUBLE) AS vertical_movement,
+        -- Arm-side-aligned horizontal movement: flips sign for LHP so RHP and LHP
+        -- share the same arm-side (< 0) vs glove-side (> 0) movement axis.
+        CASE
+            WHEN p_throws = 'L' THEN -CAST(pfx_x AS DOUBLE)
+            WHEN p_throws = 'R' THEN CAST(pfx_x AS DOUBLE)
+            ELSE NULL
+        END AS pfx_x_arm_side,
         CAST(plate_x AS DOUBLE) AS plate_x,
         CAST(plate_z AS DOUBLE) AS plate_z,
+        -- Batter-relative horizontal location: flips sign for LHB so negative is
+        -- inside and positive is away for both RHB and LHB.
+        CASE
+            WHEN stand = 'L' THEN -CAST(plate_x AS DOUBLE)
+            WHEN stand = 'R' THEN CAST(plate_x AS DOUBLE)
+            ELSE NULL
+        END AS plate_x_batter_rel,
         CAST(sz_top AS DOUBLE) AS strike_zone_top,
         CAST(sz_bot AS DOUBLE) AS strike_zone_bottom,
         CASE
             WHEN sz_top > sz_bot THEN (plate_z - sz_bot) / (sz_top - sz_bot)
             ELSE NULL
         END::DOUBLE AS normalized_plate_z,
+        -- Signed Euclidean distance (ft) from the strike-zone rectangle [-0.83, 0.83] x [sz_bot, sz_top]:
+        -- negative inside the zone (distance to nearest edge), 0.0 on the boundary, positive outside.
+        CASE
+            WHEN plate_x IS NULL OR plate_z IS NULL OR sz_top IS NULL OR sz_bot IS NULL
+                 OR CAST(sz_top AS DOUBLE) <= CAST(sz_bot AS DOUBLE) THEN NULL
+            WHEN ABS(CAST(plate_x AS DOUBLE)) <= 0.83
+                 AND CAST(plate_z AS DOUBLE) BETWEEN CAST(sz_bot AS DOUBLE) AND CAST(sz_top AS DOUBLE)
+                THEN 0.0 - LEAST(
+                    0.83 - ABS(CAST(plate_x AS DOUBLE)),
+                    CAST(plate_z AS DOUBLE) - CAST(sz_bot AS DOUBLE),
+                    CAST(sz_top AS DOUBLE) - CAST(plate_z AS DOUBLE)
+                )
+            ELSE SQRT(
+                POW(GREATEST(ABS(CAST(plate_x AS DOUBLE)) - 0.83, 0.0), 2)
+                + POW(
+                    GREATEST(
+                        CAST(sz_bot AS DOUBLE) - CAST(plate_z AS DOUBLE),
+                        CAST(plate_z AS DOUBLE) - CAST(sz_top AS DOUBLE),
+                        0.0
+                    ),
+                    2
+                )
+            )
+        END::DOUBLE AS dist_from_zone_edge,
         CAST(zone AS INTEGER) AS zone,
         CAST(outs_when_up AS INTEGER) AS outs_when_up,
         CASE WHEN on_1b IS NOT NULL THEN 1 ELSE 0 END AS runner_on_first_flag,
@@ -129,6 +172,7 @@ WITH cleaned AS (
         CAST(launch_speed AS DOUBLE) AS launch_speed,
         CAST(launch_angle AS DOUBLE) AS launch_angle,
         CAST(estimated_woba_using_speedangle AS DOUBLE) AS estimated_woba,
+        CAST(delta_run_exp AS DOUBLE) AS delta_run_exp,
         CAST(home_team AS VARCHAR) AS home_team,
         CAST(away_team AS VARCHAR) AS away_team,
         CAST(game_type AS VARCHAR) AS game_type,

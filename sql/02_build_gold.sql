@@ -152,6 +152,7 @@ WITH sequenced AS (
         batter_team,
         pitcher_throws,
         batter_stand,
+        same_hand_flag,
         pitch_type,
         pitch_family,
         balls,
@@ -206,11 +207,14 @@ WITH sequenced AS (
         arm_angle,
         horizontal_movement,
         vertical_movement,
+        pfx_x_arm_side,
         plate_x,
         plate_z,
+        plate_x_batter_rel,
         strike_zone_top,
         strike_zone_bottom,
         normalized_plate_z,
+        dist_from_zone_edge,
         in_zone_flag,
         swing_flag,
         whiff_flag,
@@ -229,16 +233,107 @@ WITH sequenced AS (
         release_speed - LAG(release_speed) OVER plate_appearance_sequence
             AS release_speed_change,
         plate_x - LAG(plate_x) OVER plate_appearance_sequence AS plate_x_change,
-        plate_z - LAG(plate_z) OVER plate_appearance_sequence AS plate_z_change
+        plate_z - LAG(plate_z) OVER plate_appearance_sequence AS plate_z_change,
+        SQRT(
+            POW(release_pos_x - LAG(release_pos_x) OVER plate_appearance_sequence, 2)
+            + POW(release_pos_z - LAG(release_pos_z) OVER plate_appearance_sequence, 2)
+        ) AS tunnel_release_delta
     FROM silver.fact_pitch AS pitch
     LEFT JOIN silver.fact_game_context AS context USING (game_pk)
     WINDOW plate_appearance_sequence AS (
         PARTITION BY game_pk, at_bat_number
         ORDER BY pitch_number
     )
+),
+-- Pregame pitcher fastball baseline computed strictly from prior games before
+-- the current game (FF -> SI -> FC fallback priority) and joined at
+-- (game_pk, pitcher_id) grain so same-game fastballs can never leak.
+pitcher_game_fastball_stats AS (
+    SELECT
+        pitcher_id,
+        game_pk,
+        MIN(COALESCE(game_datetime_utc, CAST(game_date AS TIMESTAMPTZ))) AS effective_game_ts,
+        COUNT(*) FILTER (WHERE pitch_type = 'FF' AND release_speed IS NOT NULL) AS ff_velo_n,
+        SUM(release_speed) FILTER (WHERE pitch_type = 'FF' AND release_speed IS NOT NULL) AS ff_velo_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'FF' AND vertical_movement IS NOT NULL) AS ff_ivb_n,
+        SUM(vertical_movement) FILTER (WHERE pitch_type = 'FF' AND vertical_movement IS NOT NULL) AS ff_ivb_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'FF' AND pfx_x_arm_side IS NOT NULL) AS ff_hb_n,
+        SUM(pfx_x_arm_side) FILTER (WHERE pitch_type = 'FF' AND pfx_x_arm_side IS NOT NULL) AS ff_hb_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'SI' AND release_speed IS NOT NULL) AS si_velo_n,
+        SUM(release_speed) FILTER (WHERE pitch_type = 'SI' AND release_speed IS NOT NULL) AS si_velo_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'SI' AND vertical_movement IS NOT NULL) AS si_ivb_n,
+        SUM(vertical_movement) FILTER (WHERE pitch_type = 'SI' AND vertical_movement IS NOT NULL) AS si_ivb_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'SI' AND pfx_x_arm_side IS NOT NULL) AS si_hb_n,
+        SUM(pfx_x_arm_side) FILTER (WHERE pitch_type = 'SI' AND pfx_x_arm_side IS NOT NULL) AS si_hb_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'FC' AND release_speed IS NOT NULL) AS fc_velo_n,
+        SUM(release_speed) FILTER (WHERE pitch_type = 'FC' AND release_speed IS NOT NULL) AS fc_velo_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'FC' AND vertical_movement IS NOT NULL) AS fc_ivb_n,
+        SUM(vertical_movement) FILTER (WHERE pitch_type = 'FC' AND vertical_movement IS NOT NULL) AS fc_ivb_sum,
+        COUNT(*) FILTER (WHERE pitch_type = 'FC' AND pfx_x_arm_side IS NOT NULL) AS fc_hb_n,
+        SUM(pfx_x_arm_side) FILTER (WHERE pitch_type = 'FC' AND pfx_x_arm_side IS NOT NULL) AS fc_hb_sum
+    FROM sequenced
+    GROUP BY pitcher_id, game_pk
+),
+pitcher_pregame_fastball_cumulative AS (
+    SELECT
+        pitcher_id,
+        game_pk,
+        COALESCE(SUM(ff_velo_n) OVER prior_games, 0) AS prior_ff_velo_n,
+        SUM(ff_velo_sum) OVER prior_games AS prior_ff_velo_sum,
+        COALESCE(SUM(ff_ivb_n) OVER prior_games, 0) AS prior_ff_ivb_n,
+        SUM(ff_ivb_sum) OVER prior_games AS prior_ff_ivb_sum,
+        COALESCE(SUM(ff_hb_n) OVER prior_games, 0) AS prior_ff_hb_n,
+        SUM(ff_hb_sum) OVER prior_games AS prior_ff_hb_sum,
+        COALESCE(SUM(si_velo_n) OVER prior_games, 0) AS prior_si_velo_n,
+        SUM(si_velo_sum) OVER prior_games AS prior_si_velo_sum,
+        COALESCE(SUM(si_ivb_n) OVER prior_games, 0) AS prior_si_ivb_n,
+        SUM(si_ivb_sum) OVER prior_games AS prior_si_ivb_sum,
+        COALESCE(SUM(si_hb_n) OVER prior_games, 0) AS prior_si_hb_n,
+        SUM(si_hb_sum) OVER prior_games AS prior_si_hb_sum,
+        COALESCE(SUM(fc_velo_n) OVER prior_games, 0) AS prior_fc_velo_n,
+        SUM(fc_velo_sum) OVER prior_games AS prior_fc_velo_sum,
+        COALESCE(SUM(fc_ivb_n) OVER prior_games, 0) AS prior_fc_ivb_n,
+        SUM(fc_ivb_sum) OVER prior_games AS prior_fc_ivb_sum,
+        COALESCE(SUM(fc_hb_n) OVER prior_games, 0) AS prior_fc_hb_n,
+        SUM(fc_hb_sum) OVER prior_games AS prior_fc_hb_sum
+    FROM pitcher_game_fastball_stats
+    WINDOW prior_games AS (
+        PARTITION BY pitcher_id
+        ORDER BY effective_game_ts, game_pk
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    )
+),
+pitcher_pregame_fastball_baseline AS (
+    SELECT
+        pitcher_id,
+        game_pk,
+        CASE
+            WHEN prior_ff_velo_n > 0 THEN prior_ff_velo_sum::DOUBLE / prior_ff_velo_n
+            WHEN prior_si_velo_n > 0 THEN prior_si_velo_sum::DOUBLE / prior_si_velo_n
+            WHEN prior_fc_velo_n > 0 THEN prior_fc_velo_sum::DOUBLE / prior_fc_velo_n
+            ELSE NULL
+        END AS pregame_fb_velo,
+        CASE
+            WHEN prior_ff_velo_n > 0 THEN prior_ff_ivb_sum::DOUBLE / NULLIF(prior_ff_ivb_n, 0)
+            WHEN prior_si_velo_n > 0 THEN prior_si_ivb_sum::DOUBLE / NULLIF(prior_si_ivb_n, 0)
+            WHEN prior_fc_velo_n > 0 THEN prior_fc_ivb_sum::DOUBLE / NULLIF(prior_fc_ivb_n, 0)
+            ELSE NULL
+        END AS pregame_fb_ivb,
+        CASE
+            WHEN prior_ff_velo_n > 0 THEN prior_ff_hb_sum::DOUBLE / NULLIF(prior_ff_hb_n, 0)
+            WHEN prior_si_velo_n > 0 THEN prior_si_hb_sum::DOUBLE / NULLIF(prior_si_hb_n, 0)
+            WHEN prior_fc_velo_n > 0 THEN prior_fc_hb_sum::DOUBLE / NULLIF(prior_fc_hb_n, 0)
+            ELSE NULL
+        END AS pregame_fb_hb
+    FROM pitcher_pregame_fastball_cumulative
 )
-SELECT *
-FROM sequenced;
+SELECT
+    sequenced.*,
+    sequenced.release_speed - baseline.pregame_fb_velo AS velo_diff_vs_ff,
+    sequenced.vertical_movement - baseline.pregame_fb_ivb AS ivb_diff_vs_ff,
+    sequenced.pfx_x_arm_side - baseline.pregame_fb_hb AS hb_diff_vs_ff
+FROM sequenced
+LEFT JOIN pitcher_pregame_fastball_baseline AS baseline USING (game_pk, pitcher_id);
 
 -- Pregame rolling form is calculated only from eligible events that occurred
 -- before the current game's first eligible event. The snapshot is then shared
@@ -723,3 +818,17 @@ JOIN batter_game_history AS batter_history USING (game_pk, batter_id)
 JOIN pitcher_pitch_type_game_history AS pitcher_pitch_type_history USING (game_pk, pitcher_id, pitch_type)
 JOIN batter_pitch_type_game_history AS batter_pitch_type_history USING (game_pk, batter_id, pitch_type)
 JOIN matchup_game_history AS matchup_history USING (game_pk, pitcher_id, batter_id);
+
+-- Pitch-level expected run value training mart for Stuff+ / Location+ / Pitching+.
+-- Joins delta_run_exp strictly as target_run_exp while keeping same-pitch outcome
+-- columns (pitch_description, plate_appearance_event, launch_speed, launch_angle,
+-- estimated_woba, and outcome flags) excluded from the feature set.
+CREATE OR REPLACE TABLE gold.training_pitch_run_value AS
+SELECT
+    features.* EXCLUDE (
+        swing_flag, whiff_flag, batted_ball_flag, hard_hit_flag
+    ),
+    fact.delta_run_exp AS target_run_exp
+FROM gold.pitch_model_features AS features
+JOIN silver.fact_pitch AS fact USING (pitch_id)
+WHERE fact.delta_run_exp IS NOT NULL;
