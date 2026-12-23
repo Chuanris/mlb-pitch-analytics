@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from src.common import load_config, project_path
-from src.train_whiff_model import apply_platt_calibrator
+from src.model_stats import apply_calibrator
 
 
 @dataclass(frozen=True)
@@ -143,9 +143,21 @@ def score_target(
         end,
     )
     predicted = artifact["pipeline"].predict_proba(frame[features])[:, 1]
-    if spec.key == "whiff" and manifest.get("probability_calibration", {}).get("accepted"):
-        calibration_artifact = joblib.load(model_dir / "whiff_probability_calibrator.joblib")
-        predicted = apply_platt_calibrator(calibration_artifact["calibrator"], predicted)
+    calibration_info = manifest.get("probability_calibration", {})
+    if calibration_info.get("accepted"):
+        calibrator_path = model_dir / f"{spec.artifact_prefix}_probability_calibrator.joblib"
+        calibration_artifact = joblib.load(calibrator_path)
+        calibration_method = (
+            calibration_artifact.get("method")
+            or calibration_info.get("selected_method")
+            or calibration_info.get("method")
+            or "platt"
+        )
+        predicted = apply_calibrator(
+            calibration_method,
+            calibration_artifact["calibrator"],
+            predicted,
+        )
 
     scored = frame[
         [

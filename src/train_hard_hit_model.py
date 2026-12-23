@@ -31,6 +31,7 @@ from src.train_whiff_model import (
     build_gradient_pipeline,
     build_logistic_pipeline,
     expected_calibration_error,
+    finalize_champion_and_calibration,
     limit_rows,
     make_time_split,
 )
@@ -69,6 +70,20 @@ HARD_HIT_MATCHUP_NUMERIC_FEATURES = [
     "matchup_batted_balls_prior_20",
     "matchup_hard_hit_rate_prior_20_batted_balls",
 ]
+MODEL_COMPLEXITY_RANK: dict[str, int] = {
+    "smoothed_group_baseline": 0,
+    "logistic_regression": 1,
+    "hist_gradient_boosting_base": 2,
+    "hist_gradient_boosting_rolling_form": 3,
+    "hist_gradient_boosting_time_weather": 3,
+    "hist_gradient_boosting_rolling_form_recent": 4,
+    "hist_gradient_boosting_rolling_form_time_weather": 4,
+    "hist_gradient_boosting_rolling_form_pitch_type": 4,
+    "hist_gradient_boosting_rolling_form_recent_pitch_type": 5,
+    "hist_gradient_boosting_tuned_pitch_type": 5,
+    "hist_gradient_boosting_rolling_form_matchup": 5,
+    "hist_gradient_boosting_rolling_form_pitch_type_matchup": 6,
+}
 
 
 def fit_baseline(train: pd.DataFrame, smoothing: float = 50.0) -> dict:
@@ -177,14 +192,14 @@ def monthly_rows(
     return summary.to_dict(orient="records")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Train and evaluate hard-hit probability conditional on a batted ball."
     )
     parser.add_argument("--config", default="config/pipeline_config.json")
     parser.add_argument("--max-rows-per-split", type=int)
     parser.add_argument("--skip-gradient", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     all_numeric_features = (
         NUMERIC_FEATURES
@@ -311,6 +326,7 @@ def main() -> None:
     }
     calibration_output: list[dict] = []
     monthly_output: list[dict] = []
+    prediction_cache: dict[str, dict[str, np.ndarray]] = {}
     for split_name in ("validation", "test"):
         evaluation = partitions[split_name]
         predictions = {
@@ -320,6 +336,7 @@ def main() -> None:
                 for name, (model, feature_columns) in model_specs.items()
             },
         }
+        prediction_cache[split_name] = predictions
         for model_name, predicted in predictions.items():
             metrics[model_name][split_name] = evaluate_predictions(
                 evaluation[TARGET_COLUMN], predicted
@@ -331,7 +348,24 @@ def main() -> None:
                 monthly_rows(model_name, split_name, evaluation, predicted)
             )
 
-    champion = min(metrics, key=lambda name: metrics[name]["validation"]["log_loss"])
+    selection = finalize_champion_and_calibration(
+        target_column=TARGET_COLUMN,
+        partitions=partitions,
+        metrics=metrics,
+        prediction_cache=prediction_cache,
+        complexity_rank=MODEL_COMPLEXITY_RANK,
+        evaluate_fn=evaluate_predictions,
+        calibration_rows_fn=calibration_rows,
+        monthly_rows_fn=monthly_rows,
+        calibration_output=calibration_output,
+        monthly_output=monthly_output,
+    )
+    champion = str(selection["champion"])
+    champion_base_model = str(selection["champion_base_model"])
+    calibration_manifest = selection["probability_calibration"]
+    probability_calibrator = selection["probability_calibrator"]
+    calibration_method = selection["calibration_method"]
+
     baseline_test_loss = metrics["smoothed_group_baseline"]["test"]["log_loss"]
     champion_test_loss = metrics[champion]["test"]["log_loss"]
     improvement = 100.0 * (baseline_test_loss - champion_test_loss) / baseline_test_loss
@@ -403,6 +437,11 @@ def main() -> None:
             "scikit_learn": sklearn.__version__,
         },
         "champion": champion,
+        "champion_base_model": champion_base_model,
+        "champion_selection": selection["champion_selection"],
+        "probability_calibration": calibration_manifest,
+        "test_bootstrap_vs_baseline": selection["test_bootstrap_vs_baseline"],
+        "test_bootstrap_vs_runner_up": selection["test_bootstrap_vs_runner_up"],
         "champion_test_log_loss_improvement_pct_vs_baseline": improvement,
         "time_weather_test_log_loss_delta_vs_base": weather_delta,
         "rolling_form_test_log_loss_delta_vs_base": rolling_delta,
@@ -423,6 +462,22 @@ def main() -> None:
             },
             model_dir / f"hard_hit_{name}.joblib",
         )
+    calibrator_path = model_dir / "hard_hit_probability_calibrator.joblib"
+    if probability_calibrator is not None:
+        joblib.dump(
+            {
+                "calibrator": probability_calibrator,
+                "base_model": champion_base_model,
+                "fit_period": {
+                    "start": partitions["validation"]["game_date"].min().date().isoformat(),
+                    "end": partitions["validation"]["game_date"].max().date().isoformat(),
+                },
+                "method": calibration_method,
+            },
+            calibrator_path,
+        )
+    elif calibrator_path.exists():
+        calibrator_path.unlink()
     (model_dir / "hard_hit_model_metrics.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )

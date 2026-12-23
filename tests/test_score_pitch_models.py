@@ -1,12 +1,23 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
+import duckdb
+import joblib
+import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyClassifier
 
-from src.score_pitch_models import TARGETS, leaderboard_rows
+from src.model_stats import (
+    apply_calibrator,
+    fit_beta_calibrator,
+    fit_isotonic_calibrator,
+    fit_platt_calibrator,
+)
+from src.score_pitch_models import TARGETS, leaderboard_rows, score_target
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +36,39 @@ TEST_ARTIFACTS_AVAILABLE = all(
     for target in TARGETS
 )
 LEADERBOARD_ARTIFACT_AVAILABLE = (PREDICTION_DIR / "model_leaderboards.csv").exists()
+
+
+def _create_scoring_db(con: duckdb.DuckDBPyConnection, target_key: str) -> None:
+    spec = TARGETS[target_key]
+    con.execute("CREATE SCHEMA IF NOT EXISTS gold")
+    con.execute("CREATE SCHEMA IF NOT EXISTS silver")
+    frame = pd.DataFrame(
+        {
+            "pitch_id": [1, 2, 3, 4],
+            "game_pk": [101, 101, 102, 102],
+            "game_date": pd.to_datetime(["2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04"]),
+            "season": [2026, 2026, 2026, 2026],
+            "pitcher_id": [10, 10, 20, 20],
+            "pitcher_team": ["AAA", "AAA", "BBB", "BBB"],
+            "batter_id": [100, 101, 102, 103],
+            "pitch_type": ["FF", "SL", "FF", "CH"],
+            "pitch_family": ["fastball", "breaking", "fastball", "offspeed"],
+            "count_state": ["0-0", "0-1", "1-1", "2-2"],
+            "release_speed": [96.0, 84.0, 94.0, 85.0],
+            spec.target_column: [0, 1, 0, 1],
+        }
+    )
+    fact = pd.DataFrame(
+        {
+            "pitch_id": [1, 2, 3, 4],
+            "pitcher_name": ["Pitcher A", "Pitcher A", "Pitcher B", "Pitcher B"],
+            "pitch_name": ["4-Seam Fastball", "Slider", "4-Seam Fastball", "Changeup"],
+        }
+    )
+    con.register("tmp_training", frame)
+    con.register("tmp_fact", fact)
+    con.execute(f"CREATE OR REPLACE TABLE {spec.source_table} AS SELECT * FROM tmp_training")
+    con.execute("CREATE OR REPLACE TABLE silver.fact_pitch AS SELECT * FROM tmp_fact")
 
 
 class PitchModelScoringTests(unittest.TestCase):
@@ -76,6 +120,136 @@ class PitchModelScoringTests(unittest.TestCase):
         rows = leaderboard_rows(frame, TARGETS["hard_hit"], "Pitcher", 2)
         self.assertEqual(rows.iloc[0]["entity_label"], "A")
         self.assertGreater(rows.iloc[0]["model_edge_pp"], 0)
+
+    def test_score_target_applies_hard_hit_calibrator_when_accepted(self):
+        for method, fitter in (
+            ("beta", fit_beta_calibrator),
+            ("isotonic", fit_isotonic_calibrator),
+        ):
+            with self.subTest(method=method), tempfile.TemporaryDirectory() as tmp:
+                model_dir = Path(tmp)
+                dummy = DummyClassifier(strategy="prior")
+                # Raw predict_proba returns 0.25 for class 1
+                dummy.fit(np.zeros((4, 1)), np.array([0, 0, 0, 1]))
+                joblib.dump(
+                    {"pipeline": dummy, "features": ["release_speed"]},
+                    model_dir / "hard_hit_dummy_base.joblib",
+                )
+                calibrator = fitter(
+                    np.array([0, 1, 1, 1, 1, 1, 1, 1]),
+                    np.array([0.05, 0.20, 0.25, 0.25, 0.30, 0.40, 0.60, 0.80]),
+                )
+                joblib.dump(
+                    {
+                        "calibrator": calibrator,
+                        "base_model": "dummy_base",
+                        "method": method,
+                    },
+                    model_dir / "hard_hit_probability_calibrator.joblib",
+                )
+                manifest = {
+                    "champion": f"dummy_base_{method}_calibrated",
+                    "champion_base_model": "dummy_base",
+                    "split": {"test_start": "2026-07-01", "test_end": "2026-07-04"},
+                    "probability_calibration": {"accepted": True, "method": method},
+                }
+                (model_dir / "hard_hit_model_metrics.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+                with duckdb.connect(":memory:") as con:
+                    _create_scoring_db(con, "hard_hit")
+                    scored, _ = score_target(con, model_dir, TARGETS["hard_hit"])
+
+                raw_probs = np.full(4, 0.25, dtype=float)
+                expected = apply_calibrator(method, calibrator, raw_probs)
+                self.assertFalse(np.allclose(scored["predicted_probability"].to_numpy(), raw_probs))
+                np.testing.assert_allclose(
+                    scored["predicted_probability"].to_numpy(),
+                    expected,
+                    rtol=1e-6,
+                    atol=1e-6,
+                )
+
+    def test_score_target_supports_legacy_platt_and_uncalibrated_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = Path(tmp)
+            dummy = DummyClassifier(strategy="prior")
+            dummy.fit(np.zeros((4, 1)), np.array([0, 0, 0, 1]))
+            joblib.dump(
+                {"pipeline": dummy, "features": ["release_speed"]},
+                model_dir / "whiff_dummy_base.joblib",
+            )
+            calibrator = fit_platt_calibrator(
+                np.array([0, 1, 1, 1, 1, 1]),
+                np.array([0.05, 0.25, 0.25, 0.4, 0.6, 0.8]),
+            )
+            joblib.dump(
+                {
+                    "calibrator": calibrator,
+                    "base_model": "dummy_base",
+                    "method": "platt_logistic_on_probability_logit",
+                },
+                model_dir / "whiff_probability_calibrator.joblib",
+            )
+            manifest = {
+                "champion": "dummy_base_platt_calibrated",
+                "champion_base_model": "dummy_base",
+                "split": {"test_start": "2026-07-01", "test_end": "2026-07-04"},
+                "probability_calibration": {
+                    "accepted": True,
+                    "method": "platt_logistic_on_probability_logit",
+                },
+            }
+            (model_dir / "whiff_model_metrics.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            with duckdb.connect(":memory:") as con:
+                _create_scoring_db(con, "whiff")
+                scored, _ = score_target(con, model_dir, TARGETS["whiff"])
+
+            raw_probs = np.full(4, 0.25, dtype=float)
+            expected = apply_calibrator("platt_logistic_on_probability_logit", calibrator, raw_probs)
+            np.testing.assert_allclose(
+                scored["predicted_probability"].to_numpy(),
+                expected,
+                rtol=1e-6,
+                atol=1e-6,
+            )
+
+            # Legacy calibrator artifact without explicit "method" key falls back to Platt
+            joblib.dump(
+                {"calibrator": calibrator, "base_model": "dummy_base"},
+                model_dir / "whiff_probability_calibrator.joblib",
+            )
+            manifest["probability_calibration"] = {"accepted": True}
+            (model_dir / "whiff_model_metrics.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            with duckdb.connect(":memory:") as con:
+                _create_scoring_db(con, "whiff")
+                scored_legacy, _ = score_target(con, model_dir, TARGETS["whiff"])
+            np.testing.assert_allclose(
+                scored_legacy["predicted_probability"].to_numpy(),
+                expected,
+                rtol=1e-6,
+                atol=1e-6,
+            )
+
+            # Uncalibrated target (accepted=False) returns raw model probabilities
+            manifest["probability_calibration"] = {"accepted": False, "method": "none"}
+            manifest["champion"] = "dummy_base"
+            (model_dir / "whiff_model_metrics.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            with duckdb.connect(":memory:") as con:
+                _create_scoring_db(con, "whiff")
+                scored_raw, _ = score_target(con, model_dir, TARGETS["whiff"])
+            np.testing.assert_allclose(
+                scored_raw["predicted_probability"].to_numpy(),
+                raw_probs,
+                rtol=1e-6,
+                atol=1e-6,
+            )
 
     @unittest.skipUnless(
         TEST_ARTIFACTS_AVAILABLE,

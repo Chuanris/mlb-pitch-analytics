@@ -25,6 +25,19 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 
 from src.common import load_config, project_path
+from src.model_stats import (
+    apply_calibrator,
+    apply_platt_calibrator,
+    binary_log_loss,
+    cluster_bootstrap_metric_diff,
+    expected_calibration_error,
+    fit_beta_calibrator,
+    fit_isotonic_calibrator,
+    fit_platt_calibrator,
+    probability_logit,
+    select_champion_with_parsimony,
+    select_validation_calibrator,
+)
 
 
 TARGET_COLUMN = "target_whiff"
@@ -253,24 +266,20 @@ def predict_baseline(model: dict, frame: pd.DataFrame) -> np.ndarray:
     return merged["prediction"].fillna(model["global_rate"]).to_numpy(dtype=float)
 
 
-def probability_logit(predicted: np.ndarray) -> np.ndarray:
-    clipped = np.clip(np.asarray(predicted, dtype=float), 1e-6, 1 - 1e-6)
-    return np.log(clipped / (1.0 - clipped)).reshape(-1, 1)
-
-
-def fit_platt_calibrator(observed: pd.Series | np.ndarray, predicted: np.ndarray) -> LogisticRegression:
-    calibrator = LogisticRegression(
-        solver="lbfgs",
-        C=1.0,
-        max_iter=250,
-        random_state=42,
-    )
-    calibrator.fit(probability_logit(predicted), np.asarray(observed, dtype=int))
-    return calibrator
-
-
-def apply_platt_calibrator(calibrator: LogisticRegression, predicted: np.ndarray) -> np.ndarray:
-    return calibrator.predict_proba(probability_logit(predicted))[:, 1]
+MODEL_COMPLEXITY_RANK: dict[str, int] = {
+    "smoothed_group_baseline": 0,
+    "logistic_regression": 1,
+    "hist_gradient_boosting_base": 2,
+    "hist_gradient_boosting_rolling_form": 3,
+    "hist_gradient_boosting_time_weather": 3,
+    "hist_gradient_boosting_rolling_form_recent": 4,
+    "hist_gradient_boosting_rolling_form_time_weather": 4,
+    "hist_gradient_boosting_rolling_form_pitch_type": 4,
+    "hist_gradient_boosting_rolling_form_matchup": 5,
+    "hist_gradient_boosting_rolling_form_pitch_type_matchup": 6,
+    "hist_gradient_boosting_tuned_pitch_type_matchup": 7,
+    "hist_gradient_boosting_rolling_form_recent_pitch_type_matchup": 7,
+}
 
 
 def build_logistic_pipeline(
@@ -318,7 +327,6 @@ def build_gradient_pipeline(
     categorical_features: list[str],
     **model_overrides,
 ) -> Pipeline:
-    numeric = Pipeline([("impute", SimpleImputer(strategy="median"))])
     categorical = Pipeline(
         [
             ("impute", SimpleImputer(strategy="most_frequent")),
@@ -334,7 +342,7 @@ def build_gradient_pipeline(
     )
     preprocessing = ColumnTransformer(
         [
-            ("numeric", numeric, numeric_features),
+            ("numeric", "passthrough", numeric_features),
             ("categorical", categorical, categorical_features),
         ],
         sparse_threshold=0,
@@ -363,22 +371,190 @@ def build_gradient_pipeline(
     )
 
 
-def expected_calibration_error(
+def _fit_named_calibrator(
+    method: str,
     observed: pd.Series | np.ndarray,
     predicted: np.ndarray,
-    bins: int = 10,
-) -> float:
-    y = np.asarray(observed, dtype=float)
-    p = np.asarray(predicted, dtype=float)
-    edges = np.linspace(0.0, 1.0, bins + 1)
-    assignments = np.clip(np.digitize(p, edges[1:-1], right=True), 0, bins - 1)
-    total = len(y)
-    error = 0.0
-    for index in range(bins):
-        mask = assignments == index
-        if mask.any():
-            error += mask.mean() * abs(float(y[mask].mean()) - float(p[mask].mean()))
-    return float(error if total else np.nan)
+) -> object:
+    if method == "platt":
+        return fit_platt_calibrator(observed, predicted)
+    if method == "beta":
+        return fit_beta_calibrator(observed, predicted)
+    if method == "isotonic":
+        return fit_isotonic_calibrator(observed, predicted)
+    raise ValueError(f"Unsupported calibration method: {method}")
+
+
+def finalize_champion_and_calibration(
+    *,
+    target_column: str,
+    partitions: dict[str, pd.DataFrame],
+    metrics: dict[str, dict[str, dict]],
+    prediction_cache: dict[str, dict[str, np.ndarray]],
+    complexity_rank: dict[str, int],
+    evaluate_fn,
+    calibration_rows_fn,
+    monthly_rows_fn,
+    calibration_output: list[dict],
+    monthly_output: list[dict],
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> dict[str, object]:
+    """Select champion with parsimony gate, run chronological calibration, and compute test bootstrap CIs."""
+    validation = partitions["validation"].reset_index(drop=True)
+    test = partitions["test"].reset_index(drop=True)
+    base_model_names = list(prediction_cache["validation"].keys())
+
+    champion_base_model, champion_selection = select_champion_with_parsimony(
+        metrics_by_model={name: metrics[name] for name in base_model_names},
+        val_predictions=prediction_cache["validation"],
+        y_val=validation[target_column],
+        cluster_ids=validation["game_pk"],
+        complexity_rank=complexity_rank,
+        min_improvement=0.0,
+        n_boot=n_boot,
+        seed=seed,
+        metric_fn=binary_log_loss,
+        metric_key="log_loss",
+    )
+
+    validation_predictions = prediction_cache["validation"][champion_base_model]
+    raw_calibration_manifest, probability_calibrator = select_validation_calibrator(
+        validation[target_column],
+        validation_predictions,
+        validation["game_date"],
+        validation["game_pk"],
+        n_boot=n_boot,
+        seed=seed,
+    )
+    calibration_manifest = {
+        "base_model": champion_base_model,
+        **raw_calibration_manifest,
+    }
+    calibration_accepted = bool(
+        calibration_manifest["accepted"] and probability_calibrator is not None
+    )
+    calibration_method = (
+        calibration_manifest.get("selected_method") or calibration_manifest.get("method")
+    )
+
+    if calibration_accepted:
+        calibration_name = f"{champion_base_model}_{calibration_method}_calibrated"
+        order = np.argsort(
+            pd.to_datetime(validation["game_date"]).to_numpy(dtype="datetime64[ns]"),
+            kind="mergesort",
+        )
+        validation_sorted = validation.iloc[order].reset_index(drop=True)
+        val_pred_sorted = np.asarray(validation_predictions, dtype=float)[order]
+        cut = max(1, min(len(validation_sorted) - 1, int(len(validation_sorted) * 0.70)))
+        tail_calibrator = _fit_named_calibrator(
+            str(calibration_method),
+            validation_sorted[target_column].iloc[:cut],
+            val_pred_sorted[:cut],
+        )
+        calibration_check = validation_sorted.iloc[cut:]
+        calibration_check_predicted = apply_calibrator(
+            str(calibration_method),
+            tail_calibrator,
+            val_pred_sorted[cut:],
+        )
+        calibrated_test_predictions = apply_calibrator(
+            str(calibration_method),
+            probability_calibrator,
+            prediction_cache["test"][champion_base_model],
+        )
+        metrics[calibration_name] = {
+            "validation_calibration_check": calibration_manifest["calibrated_check_metrics"],
+            "test": evaluate_fn(test[target_column], calibrated_test_predictions),
+        }
+        calibration_output.extend(
+            calibration_rows_fn(
+                calibration_name,
+                "validation_calibration_check",
+                calibration_check,
+                calibration_check_predicted,
+            )
+        )
+        calibration_output.extend(
+            calibration_rows_fn(
+                calibration_name,
+                "test",
+                test,
+                calibrated_test_predictions,
+            )
+        )
+        monthly_output.extend(
+            monthly_rows_fn(
+                calibration_name,
+                "test",
+                test,
+                calibrated_test_predictions,
+            )
+        )
+        champion = calibration_name
+        champion_test_predictions = calibrated_test_predictions
+    else:
+        champion = champion_base_model
+        champion_test_predictions = prediction_cache["test"][champion_base_model]
+
+    test_bootstrap_vs_baseline = {
+        "champion": champion,
+        "reference": "smoothed_group_baseline",
+        "metric": "log_loss",
+        **cluster_bootstrap_metric_diff(
+            test[target_column],
+            champion_test_predictions,
+            prediction_cache["test"]["smoothed_group_baseline"],
+            test["game_pk"],
+            metric_fn=binary_log_loss,
+            n_boot=n_boot,
+            seed=seed,
+        ),
+    }
+
+    other_base_models = [name for name in base_model_names if name != champion_base_model]
+    default_rank = max(complexity_rank.values(), default=0) + 1
+    runner_up = (
+        min(
+            other_base_models,
+            key=lambda name: (
+                metrics[name]["validation"]["log_loss"],
+                complexity_rank.get(name, default_rank),
+                name,
+            ),
+        )
+        if other_base_models
+        else None
+    )
+    test_bootstrap_vs_runner_up = (
+        {
+            "champion": champion,
+            "reference": runner_up,
+            "metric": "log_loss",
+            **cluster_bootstrap_metric_diff(
+                test[target_column],
+                champion_test_predictions,
+                prediction_cache["test"][runner_up],
+                test["game_pk"],
+                metric_fn=binary_log_loss,
+                n_boot=n_boot,
+                seed=seed,
+            ),
+        }
+        if runner_up is not None
+        else None
+    )
+
+    return {
+        "champion": champion,
+        "champion_base_model": champion_base_model,
+        "champion_selection": champion_selection,
+        "probability_calibration": calibration_manifest,
+        "probability_calibrator": probability_calibrator if calibration_accepted else None,
+        "calibration_method": calibration_method if calibration_accepted else None,
+        "test_bootstrap_vs_baseline": test_bootstrap_vs_baseline,
+        "test_bootstrap_vs_runner_up": test_bootstrap_vs_runner_up,
+    }
 
 
 def evaluate_predictions(
@@ -451,7 +627,7 @@ def monthly_rows(
     return summary.to_dict(orient="records")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Train and evaluate post-release pitch whiff-probability models."
     )
@@ -462,7 +638,7 @@ def main() -> None:
         help="Optional deterministic cap for development runs; defaults to all rows.",
     )
     parser.add_argument("--skip-gradient", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     assert_feature_contract(ALL_NUMERIC_FEATURES + CATEGORICAL_FEATURES)
     config = load_config(args.config)
@@ -610,85 +786,24 @@ def main() -> None:
                 monthly_rows(model_name, split_name, evaluation, predicted)
             )
 
-    champion_base_model = min(metrics, key=lambda name: metrics[name]["validation"]["log_loss"])
-    validation = partitions["validation"].reset_index(drop=True)
-    calibration_cut = max(1, min(len(validation) - 1, int(len(validation) * 0.70)))
-    calibration_train = validation.iloc[:calibration_cut]
-    calibration_check = validation.iloc[calibration_cut:]
-    validation_predictions = prediction_cache["validation"][champion_base_model]
-    calibration_candidate = fit_platt_calibrator(
-        calibration_train[TARGET_COLUMN],
-        validation_predictions[:calibration_cut],
+    selection = finalize_champion_and_calibration(
+        target_column=TARGET_COLUMN,
+        partitions=partitions,
+        metrics=metrics,
+        prediction_cache=prediction_cache,
+        complexity_rank=MODEL_COMPLEXITY_RANK,
+        evaluate_fn=evaluate_predictions,
+        calibration_rows_fn=calibration_rows,
+        monthly_rows_fn=monthly_rows,
+        calibration_output=calibration_output,
+        monthly_output=monthly_output,
     )
-    calibration_check_raw = validation_predictions[calibration_cut:]
-    calibration_check_predicted = apply_platt_calibrator(
-        calibration_candidate,
-        calibration_check_raw,
-    )
-    raw_check_metrics = evaluate_predictions(
-        calibration_check[TARGET_COLUMN],
-        calibration_check_raw,
-    )
-    calibrated_check_metrics = evaluate_predictions(
-        calibration_check[TARGET_COLUMN],
-        calibration_check_predicted,
-    )
-    calibration_accepted = (
-        calibrated_check_metrics["log_loss"] < raw_check_metrics["log_loss"]
-        and calibrated_check_metrics["expected_calibration_error"]
-        < raw_check_metrics["expected_calibration_error"]
-    )
-    calibration_name = f"{champion_base_model}_platt_calibrated"
-    calibration_manifest = {
-        "method": "platt_logistic_on_probability_logit",
-        "base_model": champion_base_model,
-        "selection_rule": "accepted only when chronological validation tail improves log loss and ECE",
-        "fit_rows": int(len(calibration_train)),
-        "check_rows": int(len(calibration_check)),
-        "check_start": calibration_check["game_date"].min().date().isoformat(),
-        "accepted": calibration_accepted,
-        "raw_check_metrics": raw_check_metrics,
-        "calibrated_check_metrics": calibrated_check_metrics,
-    }
-    probability_calibrator = None
-    if calibration_accepted:
-        probability_calibrator = fit_platt_calibrator(
-            validation[TARGET_COLUMN],
-            validation_predictions,
-        )
-        calibrated_test_predictions = apply_platt_calibrator(
-            probability_calibrator,
-            prediction_cache["test"][champion_base_model],
-        )
-        metrics[calibration_name] = {
-            "validation_calibration_check": calibrated_check_metrics,
-            "test": evaluate_predictions(partitions["test"][TARGET_COLUMN], calibrated_test_predictions),
-        }
-        calibration_output.extend(
-            calibration_rows(
-                calibration_name,
-                "validation_calibration_check",
-                calibration_check,
-                calibration_check_predicted,
-            )
-        )
-        calibration_output.extend(
-            calibration_rows(
-                calibration_name,
-                "test",
-                partitions["test"],
-                calibrated_test_predictions,
-            )
-        )
-        monthly_output.extend(
-            monthly_rows(
-                calibration_name,
-                "test",
-                partitions["test"],
-                calibrated_test_predictions,
-            )
-        )
-    champion = calibration_name if calibration_accepted else champion_base_model
+    champion = str(selection["champion"])
+    champion_base_model = str(selection["champion_base_model"])
+    calibration_manifest = selection["probability_calibration"]
+    probability_calibrator = selection["probability_calibrator"]
+    calibration_method = selection["calibration_method"]
+
     baseline_test_loss = metrics["smoothed_group_baseline"]["test"]["log_loss"]
     champion_test_loss = metrics[champion]["test"]["log_loss"]
     improvement = 100.0 * (baseline_test_loss - champion_test_loss) / baseline_test_loss
@@ -755,7 +870,10 @@ def main() -> None:
         },
         "champion": champion,
         "champion_base_model": champion_base_model,
+        "champion_selection": selection["champion_selection"],
         "probability_calibration": calibration_manifest,
+        "test_bootstrap_vs_baseline": selection["test_bootstrap_vs_baseline"],
+        "test_bootstrap_vs_runner_up": selection["test_bootstrap_vs_runner_up"],
         "champion_test_log_loss_improvement_pct_vs_baseline": improvement,
         "rolling_form_test_log_loss_delta_vs_base": rolling_delta,
         "rolling_form_time_weather_test_log_loss_delta_vs_rolling_form": rolling_weather_delta,
@@ -782,10 +900,10 @@ def main() -> None:
                 "calibrator": probability_calibrator,
                 "base_model": champion_base_model,
                 "fit_period": {
-                    "start": validation["game_date"].min().date().isoformat(),
-                    "end": validation["game_date"].max().date().isoformat(),
+                    "start": partitions["validation"]["game_date"].min().date().isoformat(),
+                    "end": partitions["validation"]["game_date"].max().date().isoformat(),
                 },
-                "method": "platt_logistic_on_probability_logit",
+                "method": calibration_method,
             },
             calibrator_path,
         )
