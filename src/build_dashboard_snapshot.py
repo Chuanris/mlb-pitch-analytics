@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import json
 from datetime import datetime, timezone
@@ -22,6 +23,20 @@ MODEL_LEADERBOARD_QUERY_ID = "model_leaderboard"
 PITCH_PREDICTIONS_QUERY_ID = "pitch_model_predictions"
 FANTASY_RADAR_QUERY_ID = "fantasy_pitcher_radar"
 STREAM_PLANNER_QUERY_ID = "matchup_stream_planner"
+
+PRESERVED_LIVE_QUERIES = frozenset(
+    {
+        "starter_forecast_history",
+        "starter_live_monitor",
+        "starter_forecasts",
+        STREAM_PLANNER_QUERY_ID,
+        "hitter_schedule",
+        "fantasy_hitters",
+        "hitter_metadata",
+        SUMMARY_QUERY_ID,
+        LOCATION_QUERY_ID,
+    }
+)
 
 MODEL_LABELS = {
     "smoothed_group_baseline": "Smoothed baseline",
@@ -321,7 +336,31 @@ def model_calibration_rows(outputs_dir: Path) -> list[dict]:
     return sorted(rows, key=lambda row: (row["series"], row["predicted_rate"]))
 
 
-def starter_forecast_queries(outputs_dir: Path, mode: str) -> dict:
+def merge_existing_snapshot(
+    new_snapshot: dict,
+    existing_snapshot: dict | None,
+    preserved_queries: frozenset[str] = PRESERVED_LIVE_QUERIES,
+) -> dict:
+    """Merge a newly built snapshot with an existing snapshot by preserving live queries verbatim."""
+    merged = copy.deepcopy(new_snapshot)
+    if not isinstance(existing_snapshot, dict):
+        return merged
+    existing_queries = existing_snapshot.get("queries")
+    if not isinstance(existing_queries, dict):
+        return merged
+    merged_queries = merged.setdefault("queries", {})
+    for query_id in preserved_queries:
+        if query_id in existing_queries:
+            merged_queries[query_id] = copy.deepcopy(existing_queries[query_id])
+    return merged
+
+
+def starter_forecast_queries(
+    outputs_dir: Path,
+    mode: str,
+    preserved_queries: dict[str, dict] | None = None,
+) -> dict:
+    preserved = preserved_queries or {}
     specifications = {
         "starter_live_monitor": ("live_monitor.csv", "Live first-forecast outcomes by archived model version; excludes historical backtests", "starter-live-monitor"),
         "pitcher_comparison": ("comparison.csv", "Pitcher comparison: recent observed skill and next-start baseline", "pitcher-comparison"),
@@ -329,36 +368,61 @@ def starter_forecast_queries(outputs_dir: Path, mode: str) -> dict:
         "starter_forecast_evaluation": ("evaluation.csv", "Fixed out-of-time evaluation of pregame starter strikeout baselines", "starter-forecast-evaluation"),
         "starter_forecast_history": ("forecast_history.csv", "First archived pregame forecast per game and pitcher, with observed outcomes", "starter-forecast-history"),
     }
-    queries = {
-        key: {"rows": dataframe_rows(pd.read_csv(outputs_dir / "forecast" / filename)) if mode == "full" else [],
-              "source": {"label": label, "tables": ["silver.fact_pitch", "silver.fact_game_context"],
-                         "files": [f"outputs/forecast/{filename}", "outputs/forecast/model_manifest.json"],
-                         "filters": ["Pregame features use completed games from earlier calendar dates only.",
-                                     "Model selected on early validation; interval calibrated on separate validation tail.",
-                                     "Retrospective backtest covers observed first pitchers, not historical probable-starter announcements.",
-                                     "Prediction intervals target 80% empirical coverage; future coverage is not guaranteed.",
-                                     "No lineup, injury or weather adjustments; lack of a confirmed future start is not a zero prediction."],
-                         "metricDefinitions": [{"label": "Next-start strikeouts", "definition": label,
-                                                "formula": "recent_starts = (K in last 5 starts + 3 * training mean K per start) / (prior start count + 3). Alternative baselines: training league mean; projected BF * smoothed K rate * opponent adjustment. MAE = mean(abs(predicted K - actual K)).",
-                                                "componentIds": [component],
-                                                "sourceLineage": [{"files": [f"outputs/forecast/{filename}", "outputs/forecast/model_manifest.json"]}]}]}}
-        for key, (filename, label, component) in specifications.items()
-    }
+    queries = {}
+    for key, (filename, label, component) in specifications.items():
+        if key in PRESERVED_LIVE_QUERIES and key in preserved:
+            queries[key] = copy.deepcopy(preserved[key])
+            continue
+        queries[key] = {
+            "rows": dataframe_rows(pd.read_csv(outputs_dir / "forecast" / filename)) if mode == "full" else [],
+            "source": {
+                "label": label,
+                "tables": ["silver.fact_pitch", "silver.fact_game_context"],
+                "files": [f"outputs/forecast/{filename}", "outputs/forecast/model_manifest.json"],
+                "filters": [
+                    "Pregame features use completed games from earlier calendar dates only.",
+                    "Model selected on early validation; interval calibrated on separate validation tail.",
+                    "Retrospective backtest covers observed first pitchers, not historical probable-starter announcements.",
+                    "Prediction intervals target 80% empirical coverage; future coverage is not guaranteed.",
+                    "No lineup, injury or weather adjustments; lack of a confirmed future start is not a zero prediction.",
+                ],
+                "metricDefinitions": [
+                    {
+                        "label": "Next-start strikeouts",
+                        "definition": label,
+                        "formula": "recent_starts = (K in last 5 starts + 3 * training mean K per start) / (prior start count + 3). Alternative baselines: training league mean; projected BF * smoothed K rate * opponent adjustment. MAE = mean(abs(predicted K - actual K)).",
+                        "componentIds": [component],
+                        "sourceLineage": [{"files": [f"outputs/forecast/{filename}", "outputs/forecast/model_manifest.json"]}],
+                    }
+                ],
+            },
+        }
     queries["pitcher_comparison"]["source"]["files"].extend([
         "outputs/fantasy/pitcher_fantasy_radar.csv", "outputs/forecast/upcoming.csv"])
     archives = sorted({row["archive_file"] for row in queries["starter_forecast_history"]["rows"] if row.get("archive_file")})
-    queries["starter_forecast_history"]["source"]["files"].extend(archives)
-    queries["starter_live_monitor"]["source"]["files"].extend(["outputs/forecast/forecast_history.csv", *archives])
-    queries["starter_live_monitor"]["source"]["metricDefinitions"] = [{
-        "label": "Live forecast monitoring", "definition": "Observed first archived predictions grouped by model version; pending and excluded outcomes never enter error denominators.",
-        "formula": "MAE=mean(abs(predicted-actual)); RMSE=sqrt(mean((predicted-actual)^2)); bias=mean(predicted-actual). Coverage uses only observed rows with valid archived bounds. Fewer than 30 observations is labeled limited sample; 30 is a display threshold, not statistical validation.",
-        "componentIds": ["starter-live-monitor"]}]
+    if "starter_forecast_history" not in preserved:
+        queries["starter_forecast_history"]["source"]["files"].extend(archives)
+    if "starter_live_monitor" not in preserved:
+        queries["starter_live_monitor"]["source"]["files"].extend(["outputs/forecast/forecast_history.csv", *archives])
+        queries["starter_live_monitor"]["source"]["metricDefinitions"] = [{
+            "label": "Live forecast monitoring", "definition": "Observed first archived predictions grouped by model version; pending and excluded outcomes never enter error denominators.",
+            "formula": "MAE=mean(abs(predicted-actual)); RMSE=sqrt(mean((predicted-actual)^2)); bias=mean(predicted-actual). Coverage uses only observed rows with valid archived bounds. Fewer than 30 observations is labeled limited sample; 30 is a display threshold, not statistical validation.",
+            "componentIds": ["starter-live-monitor"]}]
     return queries
 
 
-def hitter_queries(outputs_dir: Path, mode: str) -> dict:
+def hitter_queries(
+    outputs_dir: Path,
+    mode: str,
+    preserved_queries: dict[str, dict] | None = None,
+) -> dict:
+    preserved = preserved_queries or {}
     directory = outputs_dir / 'hitters'
-    manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8')) if mode == 'full' else {}
+    manifest_path = directory / 'manifest.json'
+    if mode == 'full' and (manifest_path.exists() or not preserved):
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    else:
+        manifest = {}
     evaluation_manifest_path = directory / 'evaluation_manifest.json'
     evaluation_manifest = json.loads(evaluation_manifest_path.read_text(encoding='utf-8')) if mode == 'full' and evaluation_manifest_path.exists() else {}
     definitions = {
@@ -370,6 +434,9 @@ def hitter_queries(outputs_dir: Path, mode: str) -> dict:
     }
     result = {}
     for key, (filename, label, components) in definitions.items():
+        if key in PRESERVED_LIVE_QUERIES and key in preserved:
+            result[key] = copy.deepcopy(preserved[key])
+            continue
         rows = json.loads((directory / filename).read_text(encoding='utf-8')) if mode == 'full' else []
         if key == 'hitter_metadata':
             rows = [{k: v for k, v in manifest.items() if k not in ('sources', 'caveats', 'coverage')}] if manifest else []
@@ -391,11 +458,34 @@ def hitter_queries(outputs_dir: Path, mode: str) -> dict:
     return result
 
 
-def build_snapshot(database_path: Path, outputs_dir: Path) -> dict:
+def build_snapshot(
+    database_path: Path,
+    outputs_dir: Path,
+    existing_snapshot: dict | None = None,
+) -> dict:
+    existing_queries = (
+        existing_snapshot.get("queries", {})
+        if isinstance(existing_snapshot, dict) and isinstance(existing_snapshot.get("queries"), dict)
+        else {}
+    )
+    preserved_existing = {
+        key: existing_queries[key]
+        for key in PRESERVED_LIVE_QUERIES
+        if key in existing_queries
+    }
+
     connection = duckdb.connect(str(database_path), read_only=True)
     try:
-        summary_rows = compact_pitch_summary_rows(reviewed_rows(connection, PITCH_SUMMARY_SQL))
-        location_rows = reviewed_rows(connection, LOCATION_DENSITY_SQL)
+        summary_rows = (
+            []
+            if SUMMARY_QUERY_ID in preserved_existing
+            else compact_pitch_summary_rows(reviewed_rows(connection, PITCH_SUMMARY_SQL))
+        )
+        location_rows = (
+            []
+            if LOCATION_QUERY_ID in preserved_existing
+            else reviewed_rows(connection, LOCATION_DENSITY_SQL)
+        )
         mode, start_season, end_season, configured_start, configured_end = connection.execute(
             "SELECT mode, start_season, end_season, start_date, end_date FROM metadata.pipeline_config"
         ).fetchone()
@@ -420,7 +510,11 @@ def build_snapshot(database_path: Path, outputs_dir: Path) -> dict:
     leaderboard_rows = prediction_leaderboard_rows(outputs_dir) if mode == "full" else []
     prediction_rows = latest_pitch_prediction_rows(outputs_dir) if mode == "full" else []
     fantasy_rows = fantasy_pitcher_radar_rows(outputs_dir) if mode == "full" else []
-    stream_planner_rows = matchup_stream_planner_rows(outputs_dir) if mode == "full" else []
+    stream_planner_rows = (
+        []
+        if STREAM_PLANNER_QUERY_ID in preserved_existing
+        else (matchup_stream_planner_rows(outputs_dir) if mode == "full" else [])
+    )
 
     season_label = str(start_season) if start_season == end_season else f"{start_season}-{end_season}"
     caveats = [
@@ -433,7 +527,7 @@ def build_snapshot(database_path: Path, outputs_dir: Path) -> dict:
     else:
         caveats.append("The active season stops at the latest complete day and excludes postseason games.")
 
-    return {
+    snapshot = {
         "id": APP_ID,
         "surface": "dashboard",
         "title": "MLB Pitch Intelligence & Fantasy Radar",
@@ -448,8 +542,8 @@ def build_snapshot(database_path: Path, outputs_dir: Path) -> dict:
             {"id": "pitchFamily", "label": "Pitch family", "field": "pitch_family", "defaultValue": "all", "queryIds": [SUMMARY_QUERY_ID, LOCATION_QUERY_ID]},
         ],
         "queries": {
-            **starter_forecast_queries(outputs_dir, mode),
-            **hitter_queries(outputs_dir, mode),
+            **starter_forecast_queries(outputs_dir, mode, preserved_queries=preserved_existing),
+            **hitter_queries(outputs_dir, mode, preserved_queries=preserved_existing),
             SUMMARY_QUERY_ID: {
                 "rows": summary_rows,
                 "reportingField": "last_game_date",
@@ -723,19 +817,44 @@ def build_snapshot(database_path: Path, outputs_dir: Path) -> dict:
             "actualEnd": str(actual_end),
         },
     }
+    if existing_snapshot is not None:
+        return merge_existing_snapshot(snapshot, existing_snapshot)
+    return snapshot
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Build reviewed data for the MLB dashboard.")
     parser.add_argument("--config", default="config/pipeline_config.json")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--merge-existing-snapshot",
+        action="store_true",
+        help=(
+            "Preserve live archive, schedule, hitter, and pitch-summary queries verbatim "
+            "from the existing dashboard snapshot while updating model and evaluation queries."
+        ),
+    )
+    parser.add_argument(
+        "--existing-snapshot",
+        default=None,
+        help="Optional path to an existing snapshot JSON to merge from (defaults to output path).",
+    )
+    args = parser.parse_args(argv)
 
     config = load_config(args.config)
     database_path = project_path(config["paths"]["database"])
     outputs_dir = project_path(config["paths"]["outputs_dir"])
     output_path = project_path(config["paths"].get("dashboard_snapshot", "dashboard/src/data.json"))
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    snapshot = build_snapshot(database_path, outputs_dir)
+
+    existing_snapshot = None
+    if args.merge_existing_snapshot:
+        existing_path = project_path(args.existing_snapshot) if args.existing_snapshot else output_path
+        if args.existing_snapshot and not existing_path.is_file():
+            raise FileNotFoundError(f"Existing snapshot not found: {existing_path}")
+        if existing_path.is_file():
+            existing_snapshot = load_json(existing_path)
+
+    snapshot = build_snapshot(database_path, outputs_dir, existing_snapshot=existing_snapshot)
     temporary = output_path.with_suffix(".tmp")
     temporary.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     temporary.replace(output_path)

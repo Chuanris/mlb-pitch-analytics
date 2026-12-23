@@ -1,15 +1,251 @@
 from __future__ import annotations
 
+import argparse
+import json
 from pathlib import Path
+from typing import Any
 
 import nbformat as nbf
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_PATH = PROJECT_ROOT / "notebooks" / "03_hard_hit_model_evaluation.ipynb"
+DEFAULT_METRICS_CANDIDATES = (
+    PROJECT_ROOT / "outputs" / "models" / "hard_hit_model_metrics.json",
+    PROJECT_ROOT / "evidence" / "ds-evaluation" / "hard_hit_model_metrics.json",
+    PROJECT_ROOT / "evidence" / "ds-evaluation" / "model_evaluation_summary.json",
+)
 
 
-def main() -> None:
+def _extract_target_manifest(payload: dict[str, Any], target_key: str) -> dict[str, Any]:
+    if "metrics" in payload and "champion" in payload:
+        return payload
+    if target_key in payload and isinstance(payload[target_key], dict):
+        return payload[target_key]
+    targets = payload.get("targets")
+    if isinstance(targets, dict) and isinstance(targets.get(target_key), dict):
+        return targets[target_key]
+    return payload
+
+
+def load_hard_hit_manifest(metrics_json: str | Path | None = None) -> dict[str, Any]:
+    if metrics_json is not None:
+        candidate = Path(metrics_json)
+        if not candidate.is_absolute() and not candidate.exists():
+            candidate = PROJECT_ROOT / candidate
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Hard-hit metrics manifest not found: {candidate}")
+        return _extract_target_manifest(
+            json.loads(candidate.read_text(encoding="utf-8")), "hard_hit"
+        )
+
+    for candidate in DEFAULT_METRICS_CANDIDATES:
+        if candidate.is_file():
+            return _extract_target_manifest(
+                json.loads(candidate.read_text(encoding="utf-8")), "hard_hit"
+            )
+
+    searched = ", ".join(str(path) for path in DEFAULT_METRICS_CANDIDATES)
+    raise FileNotFoundError(
+        f"Could not find a hard-hit model metrics manifest in default locations: {searched}"
+    )
+
+
+def _feature_family_summary(base_model: str) -> tuple[list[str], list[str]]:
+    tokens = base_model.lower()
+    checks = (
+        ("pitch-type history", "pitch_type" in tokens),
+        ("pitcher-batter matchup history", "matchup" in tokens),
+        ("14-day recent form", "recent" in tokens),
+        ("weather context", "weather" in tokens),
+        ("pitch-physics features", "physics" in tokens or "stuff" in tokens),
+    )
+    included = [label for label, present in checks if present]
+    excluded = [label for label, present in checks if not present]
+    return included, excluded
+
+
+def _compute_improvement_pct(manifest: dict[str, Any], baseline_ll: float, champ_ll: float) -> float:
+    stored = manifest.get("champion_test_log_loss_improvement_pct_vs_baseline")
+    if stored is not None:
+        return float(stored)
+    if baseline_ll == 0:
+        return 0.0
+    return 100.0 * (baseline_ll - champ_ll) / baseline_ll
+
+
+def render_hard_hit_tldr(manifest: dict[str, Any]) -> str:
+    champion = str(manifest["champion"])
+    base_model = str(manifest.get("champion_base_model", champion))
+    metrics = manifest["metrics"]
+    champ_test = metrics[champion]["test"]
+    base_test = metrics.get(base_model, {}).get("test", champ_test)
+    baseline_test = metrics["smoothed_group_baseline"]["test"]
+
+    split = manifest.get("split", {})
+    test_start = split.get("test_start", "unknown")
+    test_end = split.get("test_end", "unknown")
+
+    champ_ll = float(champ_test["log_loss"])
+    base_ll = float(base_test["log_loss"])
+    baseline_ll = float(baseline_test["log_loss"])
+    improvement_pct = _compute_improvement_pct(manifest, baseline_ll, champ_ll)
+    champ_auc = float(champ_test["roc_auc"])
+    champ_ece = float(champ_test["expected_calibration_error"])
+    base_ece = float(base_test["expected_calibration_error"])
+
+    calibration = manifest.get("probability_calibration", {})
+    cal_accepted = bool(calibration.get("accepted", False))
+    cal_method = str(
+        calibration.get("selected_method")
+        or calibration.get("method")
+        or ("platt" if cal_accepted else "none")
+    )
+
+    if cal_accepted and champion != base_model:
+        calibration_sentence = (
+            f"Validation-selected **{cal_method}** calibration was accepted, moving "
+            f"untouched-test log loss from **{base_ll:.5f}** to **{champ_ll:.5f}** and "
+            f"expected calibration error (ECE) from **{base_ece:.4f}** to **{champ_ece:.4f}** "
+            f"(ROC-AUC **{champ_auc:.4f}**)."
+        )
+    else:
+        calibration_sentence = (
+            f"Probability calibration was not accepted on validation (`method={cal_method}`), "
+            f"so uncalibrated `{base_model}` remains champion with ECE **{champ_ece:.4f}** "
+            f"and ROC-AUC **{champ_auc:.4f}**."
+        )
+
+    rolling_sentence = ""
+    rolling_metrics = metrics.get("hist_gradient_boosting_rolling_form", {}).get("test")
+    if rolling_metrics and champion != "hist_gradient_boosting_rolling_form":
+        rolling_ll = float(rolling_metrics["log_loss"])
+        rolling_auc = float(rolling_metrics["roc_auc"])
+        rolling_sentence = (
+            f" Relative to `hist_gradient_boosting_rolling_form`, test log loss moves from "
+            f"**{rolling_ll:.5f}** to **{champ_ll:.5f}** and ROC-AUC moves from "
+            f"**{rolling_auc:.4f}** to **{champ_auc:.4f}**."
+        )
+
+    included, excluded = _feature_family_summary(base_model)
+    included_text = ", ".join(included) if included else "base tracking and rolling-form features"
+    excluded_text = ", ".join(excluded) if excluded else "none of the evaluated optional families"
+
+    return (
+        "# MLB Hard-Hit Probability Model Audit\n\n"
+        "## TL;DR\n\n"
+        f"The current hard-hit champion is **`{champion}`** (base model: `{base_model}`). "
+        f"On the untouched `{test_start}` through `{test_end}` test period, its log loss is "
+        f"**{champ_ll:.5f}** versus **{baseline_ll:.5f}** for `smoothed_group_baseline`, "
+        f"a **{improvement_pct:.1f}%** improvement. {calibration_sentence}{rolling_sentence}\n\n"
+        "Rolling form uses only prior batted-ball windows frozen before each game. "
+        f"Through the chronological validation gate, the champion base model `{base_model}` "
+        f"includes {included_text} and excludes {excluded_text}.\n\n"
+        "This is a post-release contact-quality model: it estimates "
+        "`P(exit velocity >= 95 mph | batted ball)` after contact is tracked, excluding "
+        "launch speed and other post-contact outcomes from features."
+    )
+
+
+def render_hard_hit_context(manifest: dict[str, Any]) -> str:
+    split = manifest.get("split", {})
+    train_end = split.get("train_end", "unknown")
+    val_start = split.get("validation_start", "unknown")
+    val_end = split.get("validation_end", "unknown")
+    test_start = split.get("test_start", "unknown")
+    test_end = split.get("test_end", "unknown")
+
+    return (
+        "## Context & Methods\n\n"
+        "The source is `gold.training_pitch_hard_hit` in\n"
+        "`database/mlb_pitch_analytics.duckdb`. Its grain is one recorded batted ball and\n"
+        "the target is exit velocity at or above 95 mph.\n\n"
+        "### Key Assumptions\n\n"
+        f"- Training uses completed regular-season games through `{train_end}`.\n"
+        f"- `{val_start}` through `{val_end}` is chronological validation; "
+        f"`{test_start}` through `{test_end}` is the untouched chronological test.\n"
+        "- Launch speed defines the target and is never a feature. Launch angle, bat\n"
+        "  speed, swing length, estimated wOBA, and post-pitch outcomes are also excluded.\n"
+        "- Rolling history is frozen at the start of each player-game. No batted ball\n"
+        "  from the current game is included in its own form features.\n"
+        "- Pitch-type and matchup history are also frozen before the current game.\n"
+        "- Current pitch movement and location are allowed because this is a\n"
+        "  post-release contact-quality evaluation, not a pre-pitch forecast.\n\n"
+        "Field definitions: [Baseball Savant CSV documentation](https://baseballsavant.mlb.com/csv-docs)."
+    )
+
+
+def render_hard_hit_takeaways(manifest: dict[str, Any]) -> str:
+    champion = str(manifest["champion"])
+    base_model = str(manifest.get("champion_base_model", champion))
+    metrics = manifest["metrics"]
+    champ_test = metrics[champion]["test"]
+    base_test = metrics.get(base_model, {}).get("test", champ_test)
+    baseline_test = metrics["smoothed_group_baseline"]["test"]
+
+    champ_ll = float(champ_test["log_loss"])
+    base_ll = float(base_test["log_loss"])
+    baseline_ll = float(baseline_test["log_loss"])
+    improvement_pct = _compute_improvement_pct(manifest, baseline_ll, champ_ll)
+    champ_ece = float(champ_test["expected_calibration_error"])
+    base_ece = float(base_test["expected_calibration_error"])
+    champ_auc = float(champ_test["roc_auc"])
+
+    calibration = manifest.get("probability_calibration", {})
+    cal_accepted = bool(calibration.get("accepted", False))
+    cal_method = str(
+        calibration.get("selected_method")
+        or calibration.get("method")
+        or ("platt" if cal_accepted else "none")
+    )
+    included, excluded = _feature_family_summary(base_model)
+
+    bullets = [
+        f"- `{base_model}` won chronological validation and produced the final champion "
+        f"`{champion}` (test log loss **{champ_ll:.5f}**, **{improvement_pct:.1f}%** better "
+        f"than `smoothed_group_baseline` at **{baseline_ll:.5f}**, ROC-AUC **{champ_auc:.4f}**)."
+    ]
+    if cal_accepted and champion != base_model:
+        bullets.append(
+            f"- Validation-selected `{cal_method}` calibration was accepted and moved "
+            f"untouched-test log loss from **{base_ll:.5f}** to **{champ_ll:.5f}** and ECE "
+            f"from **{base_ece:.4f}** to **{champ_ece:.4f}**."
+        )
+    else:
+        bullets.append(
+            f"- Probability calibration was not accepted on validation (`method={cal_method}`), "
+            f"keeping uncalibrated `{base_model}` as champion (test ECE **{champ_ece:.4f}**)."
+        )
+
+    rolling_test = metrics.get("hist_gradient_boosting_rolling_form", {}).get("test")
+    matchup_test = metrics.get("hist_gradient_boosting_rolling_form_matchup", {}).get("test")
+    if rolling_test and matchup_test:
+        rolling_ll = float(rolling_test["log_loss"])
+        matchup_ll = float(matchup_test["log_loss"])
+        direction = "improves" if matchup_ll < rolling_ll else "worsens"
+        bullets.append(
+            f"- Matchup-only form {direction} untouched-test log loss relative to rolling form "
+            f"(**{rolling_ll:.5f}** to **{matchup_ll:.5f}**)."
+        )
+
+    if included:
+        bullets.append(f"- Validated optional feature families in the champion: {', '.join(included)}.")
+    if excluded:
+        bullets.append(
+            f"- Candidate feature families kept outside the champion scorer: {', '.join(excluded)}."
+        )
+
+    boot = manifest.get("test_bootstrap_vs_baseline")
+    if isinstance(boot, dict) and "diff" in boot and "ci_low" in boot and "ci_high" in boot:
+        bullets.append(
+            f"- Game-clustered paired bootstrap vs. baseline: log-loss delta "
+            f"**{float(boot['diff']):+.5f}** (95% CI `[{float(boot['ci_low']):+.5f}, {float(boot['ci_high']):+.5f}]`)."
+        )
+
+    return "## Takeaways\n\n" + "\n".join(bullets)
+
+
+def build_hard_hit_notebook(manifest: dict[str, Any]) -> nbf.NotebookNode:
     notebook = nbf.v4.new_notebook()
     notebook["metadata"]["kernelspec"] = {
         "display_name": "Python 3",
@@ -18,45 +254,8 @@ def main() -> None:
     }
     notebook["metadata"]["language_info"] = {"name": "python", "version": "3"}
     notebook["cells"] = [
-        nbf.v4.new_markdown_cell(
-            """# MLB Hard-Hit Probability Model Audit
-
-## tl;dr
-
-The rolling-form plus pitch-type histogram gradient boosting model is the
-current champion. On the untouched June 11–August 31, 2026 test period, its log
-loss is **0.59443** versus **0.65775** for the smoothed pitch-type/count
-baseline, a **9.6%** improvement. Relative to rolling form alone, log loss
-improves from **0.59625** and ROC-AUC improves from **0.7076** to **0.7105**.
-
-Rolling form uses only the pitcher's prior 200 batted balls, batter's prior 50
-batted balls, and each player's prior 30 days, snapshotted before the game.
-Pitch-type history uses the pitcher's prior 100 and batter's prior 30 batted
-balls for that pitch type. Matchup history is sparse and slightly worsened test
-log loss, so neither matchup nor weather is included in the champion."""
-        ),
-        nbf.v4.new_markdown_cell(
-            """## Context & Methods
-
-The source is `gold.training_pitch_hard_hit` in
-`database/mlb_pitch_analytics.duckdb`. Its grain is one recorded batted ball and
-the target is exit velocity at or above 95 mph.
-
-### Key Assumptions
-
-- 2025 is the training period.
-- The first half of available 2026 dates is validation; the later half is the
-  untouched chronological test.
-- Launch speed defines the target and is never a feature. Launch angle, bat
-  speed, swing length, estimated wOBA, and post-pitch outcomes are also excluded.
-- Rolling history is frozen at the start of each player-game. No batted ball
-  from the current game is included in its own form features.
-- Pitch-type and matchup history are also frozen before the current game.
-- Current pitch movement and location are allowed because this is a
-  post-release contact-quality evaluation, not a pre-pitch forecast.
-
-Field definitions: [Baseball Savant CSV documentation](https://baseballsavant.mlb.com/csv-docs)."""
-        ),
+        nbf.v4.new_markdown_cell(render_hard_hit_tldr(manifest)),
+        nbf.v4.new_markdown_cell(render_hard_hit_context(manifest)),
         nbf.v4.new_code_cell(
             """from pathlib import Path
 import json
@@ -159,19 +358,36 @@ plt.tight_layout()
 plt.show()
 champion_monthly"""
         ),
-        nbf.v4.new_markdown_cell(
-            """## Takeaways
-
-- Pitch-type form improves validation and untouched test log loss, ROC-AUC,
-  average precision, and calibration, so it becomes champion.
-- Matchup-only form worsens test log loss from 0.59625 to 0.59647; combining it
-  with pitch-type form is also worse than pitch-type form alone.
-- Matchup is therefore retained as an experimental feature, not part of the
-  hard-hit champion."""
-        ),
+        nbf.v4.new_markdown_cell(render_hard_hit_takeaways(manifest)),
     ]
-    OUTPUT_PATH.write_text(nbf.writes(notebook), encoding="utf-8")
-    print(f"Notebook written: {OUTPUT_PATH}")
+    return notebook
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Build the hard-hit model audit notebook dynamically from model metrics JSON."
+    )
+    parser.add_argument(
+        "--metrics-json",
+        default=None,
+        help=(
+            "Path to hard_hit_model_metrics.json (defaults to outputs/models/hard_hit_model_metrics.json "
+            "with fallback to evidence/ds-evaluation/)."
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        default=str(OUTPUT_PATH),
+        help="Destination path for the generated .ipynb notebook.",
+    )
+    args = parser.parse_args(argv)
+
+    manifest = load_hard_hit_manifest(args.metrics_json)
+    notebook = build_hard_hit_notebook(manifest)
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(nbf.writes(notebook), encoding="utf-8")
+    print(f"Notebook written: {output_path}")
 
 
 if __name__ == "__main__":

@@ -1,15 +1,240 @@
 from __future__ import annotations
 
+import argparse
+import json
 from pathlib import Path
+from typing import Any
 
 import nbformat as nbf
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_PATH = PROJECT_ROOT / "notebooks" / "02_whiff_model_evaluation.ipynb"
+DEFAULT_METRICS_CANDIDATES = (
+    PROJECT_ROOT / "outputs" / "models" / "whiff_model_metrics.json",
+    PROJECT_ROOT / "evidence" / "ds-evaluation" / "whiff_model_metrics.json",
+    PROJECT_ROOT / "evidence" / "ds-evaluation" / "model_evaluation_summary.json",
+)
 
 
-def main() -> None:
+def _extract_target_manifest(payload: dict[str, Any], target_key: str) -> dict[str, Any]:
+    if "metrics" in payload and "champion" in payload:
+        return payload
+    if target_key in payload and isinstance(payload[target_key], dict):
+        return payload[target_key]
+    targets = payload.get("targets")
+    if isinstance(targets, dict) and isinstance(targets.get(target_key), dict):
+        return targets[target_key]
+    return payload
+
+
+def load_whiff_manifest(metrics_json: str | Path | None = None) -> dict[str, Any]:
+    if metrics_json is not None:
+        candidate = Path(metrics_json)
+        if not candidate.is_absolute() and not candidate.exists():
+            candidate = PROJECT_ROOT / candidate
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Whiff metrics manifest not found: {candidate}")
+        return _extract_target_manifest(
+            json.loads(candidate.read_text(encoding="utf-8")), "whiff"
+        )
+
+    for candidate in DEFAULT_METRICS_CANDIDATES:
+        if candidate.is_file():
+            return _extract_target_manifest(
+                json.loads(candidate.read_text(encoding="utf-8")), "whiff"
+            )
+
+    searched = ", ".join(str(path) for path in DEFAULT_METRICS_CANDIDATES)
+    raise FileNotFoundError(
+        f"Could not find a whiff model metrics manifest in default locations: {searched}"
+    )
+
+
+def _feature_family_summary(base_model: str) -> tuple[list[str], list[str]]:
+    tokens = base_model.lower()
+    checks = (
+        ("pitch-type history", "pitch_type" in tokens),
+        ("pitcher-batter matchup history", "matchup" in tokens),
+        ("14-day recent form", "recent" in tokens),
+        ("weather context", "weather" in tokens),
+        ("pitch-physics features", "physics" in tokens or "stuff" in tokens),
+    )
+    included = [label for label, present in checks if present]
+    excluded = [label for label, present in checks if not present]
+    return included, excluded
+
+
+def _compute_improvement_pct(manifest: dict[str, Any], baseline_ll: float, champ_ll: float) -> float:
+    stored = manifest.get("champion_test_log_loss_improvement_pct_vs_baseline")
+    if stored is not None:
+        return float(stored)
+    if baseline_ll == 0:
+        return 0.0
+    return 100.0 * (baseline_ll - champ_ll) / baseline_ll
+
+
+def render_whiff_tldr(manifest: dict[str, Any]) -> str:
+    champion = str(manifest["champion"])
+    base_model = str(manifest.get("champion_base_model", champion))
+    metrics = manifest["metrics"]
+    champ_test = metrics[champion]["test"]
+    base_test = metrics.get(base_model, {}).get("test", champ_test)
+    baseline_test = metrics["smoothed_group_baseline"]["test"]
+
+    split = manifest.get("split", {})
+    test_start = split.get("test_start", "unknown")
+    test_end = split.get("test_end", "unknown")
+
+    champ_ll = float(champ_test["log_loss"])
+    base_ll = float(base_test["log_loss"])
+    baseline_ll = float(baseline_test["log_loss"])
+    improvement_pct = _compute_improvement_pct(manifest, baseline_ll, champ_ll)
+    champ_auc = float(champ_test["roc_auc"])
+    champ_ece = float(champ_test["expected_calibration_error"])
+    base_ece = float(base_test["expected_calibration_error"])
+
+    calibration = manifest.get("probability_calibration", {})
+    cal_accepted = bool(calibration.get("accepted", False))
+    cal_method = str(
+        calibration.get("selected_method")
+        or calibration.get("method")
+        or ("platt" if cal_accepted else "none")
+    )
+
+    if cal_accepted and champion != base_model:
+        calibration_sentence = (
+            f"Validation-selected **{cal_method}** calibration was accepted, moving "
+            f"untouched-test log loss from **{base_ll:.5f}** to **{champ_ll:.5f}** and "
+            f"expected calibration error (ECE) from **{base_ece:.4f}** to **{champ_ece:.4f}** "
+            f"(ROC-AUC **{champ_auc:.4f}**)."
+        )
+    else:
+        calibration_sentence = (
+            f"Probability calibration was not accepted on validation (`method={cal_method}`), "
+            f"so uncalibrated `{base_model}` remains champion with ECE **{champ_ece:.4f}** "
+            f"and ROC-AUC **{champ_auc:.4f}**."
+        )
+
+    included, excluded = _feature_family_summary(base_model)
+    included_text = ", ".join(included) if included else "base tracking and rolling-form features"
+    excluded_text = ", ".join(excluded) if excluded else "none of the evaluated optional families"
+    feature_sentence = (
+        f"Through the chronological validation gate, the champion base model `{base_model}` "
+        f"includes {included_text} and excludes {excluded_text}."
+    )
+
+    return (
+        "# MLB Whiff Probability Model Audit\n\n"
+        "## TL;DR\n\n"
+        f"The current whiff champion is **`{champion}`** (base model: `{base_model}`). "
+        f"On the untouched `{test_start}` through `{test_end}` test period, its log loss is "
+        f"**{champ_ll:.5f}** versus **{baseline_ll:.5f}** for `smoothed_group_baseline`, "
+        f"a **{improvement_pct:.1f}%** improvement. {calibration_sentence}\n\n"
+        f"{feature_sentence}\n\n"
+        "This is a post-release pitch-quality model: it estimates `P(whiff | swing)` after "
+        "the pitch has been tracked. It is not a pre-pitch forecast and does not predict "
+        "game winners."
+    )
+
+
+def render_whiff_context(manifest: dict[str, Any]) -> str:
+    split = manifest.get("split", {})
+    train_end = split.get("train_end", "unknown")
+    val_start = split.get("validation_start", "unknown")
+    val_end = split.get("validation_end", "unknown")
+    test_start = split.get("test_start", "unknown")
+    test_end = split.get("test_end", "unknown")
+
+    return (
+        "## Context and Methods\n\n"
+        "The source is `gold.training_pitch_whiff` in\n"
+        "`database/mlb_pitch_analytics.duckdb`. The mart contains one row per recorded\n"
+        "swing and excludes same-pitch result text, batted-ball outcomes, run-expectancy\n"
+        "changes, post-pitch scores, and future rest fields.\n\n"
+        "### Key assumptions\n\n"
+        f"- Training uses completed regular-season games through `{train_end}`.\n"
+        f"- `{val_start}` through `{val_end}` is chronological validation; "
+        f"`{test_start}` through `{test_end}` is the untouched chronological test.\n"
+        "- The first 70% of validation fits candidate probability calibrators (Platt, "
+        "Beta, isotonic) and the final 30% is the acceptance check. After acceptance, "
+        "the winner refits on all validation rows before one untouched test evaluation.\n"
+        "- Current-pitch velocity, movement, release, and location are valid only because\n"
+        "  the prediction horizon is post-release pitch quality.\n"
+        "- Rolling history is frozen at the start of each player-game. No current-game\n"
+        "  event is included in its own form features.\n"
+        "- Candidate feature sets (rolling form, 14-day form, pitch-type history,\n"
+        "  pitcher-batter matchup history, weather, and pitch physics) must win\n"
+        "  chronological validation to enter the champion.\n"
+        "- `tracking_regime` identifies the 2026 Statcast/ABS alignment change.\n\n"
+        "Field definitions: [Baseball Savant CSV documentation](https://baseballsavant.mlb.com/csv-docs)."
+    )
+
+
+def render_whiff_takeaways(manifest: dict[str, Any]) -> str:
+    champion = str(manifest["champion"])
+    base_model = str(manifest.get("champion_base_model", champion))
+    metrics = manifest["metrics"]
+    champ_test = metrics[champion]["test"]
+    base_test = metrics.get(base_model, {}).get("test", champ_test)
+    baseline_test = metrics["smoothed_group_baseline"]["test"]
+
+    champ_ll = float(champ_test["log_loss"])
+    base_ll = float(base_test["log_loss"])
+    baseline_ll = float(baseline_test["log_loss"])
+    improvement_pct = _compute_improvement_pct(manifest, baseline_ll, champ_ll)
+    champ_ece = float(champ_test["expected_calibration_error"])
+    base_ece = float(base_test["expected_calibration_error"])
+    champ_auc = float(champ_test["roc_auc"])
+
+    calibration = manifest.get("probability_calibration", {})
+    cal_accepted = bool(calibration.get("accepted", False))
+    cal_method = str(
+        calibration.get("selected_method")
+        or calibration.get("method")
+        or ("platt" if cal_accepted else "none")
+    )
+    included, excluded = _feature_family_summary(base_model)
+
+    bullets = [
+        f"- `{base_model}` won chronological validation and produced the final champion "
+        f"`{champion}` (test log loss **{champ_ll:.5f}**, **{improvement_pct:.1f}%** better "
+        f"than `smoothed_group_baseline` at **{baseline_ll:.5f}**, ROC-AUC **{champ_auc:.4f}**)."
+    ]
+    if cal_accepted and champion != base_model:
+        bullets.append(
+            f"- Validation-selected `{cal_method}` calibration was accepted and shifted "
+            f"untouched-test log loss from **{base_ll:.5f}** to **{champ_ll:.5f}** and ECE "
+            f"from **{base_ece:.4f}** to **{champ_ece:.4f}**."
+        )
+    else:
+        bullets.append(
+            f"- Probability calibration did not pass the validation acceptance gate "
+            f"(`method={cal_method}`), so the uncalibrated `{base_model}` probabilities "
+            f"remain in production (test ECE **{champ_ece:.4f}**)."
+        )
+    if included:
+        bullets.append(f"- Validated optional feature families in the champion: {', '.join(included)}.")
+    if excluded:
+        bullets.append(
+            f"- Candidate feature families kept outside the champion scorer: {', '.join(excluded)}."
+        )
+
+    boot = manifest.get("test_bootstrap_vs_baseline")
+    if isinstance(boot, dict) and "diff" in boot and "ci_low" in boot and "ci_high" in boot:
+        bullets.append(
+            f"- Game-clustered paired bootstrap vs. baseline: log-loss delta "
+            f"**{float(boot['diff']):+.5f}** (95% CI `[{float(boot['ci_low']):+.5f}, {float(boot['ci_high']):+.5f}]`)."
+        )
+
+    bullets.append(
+        "- Dashboard fantasy rankings use the champion expected-whiff output as one "
+        "skill component; they are not projected fantasy points."
+    )
+    return "## Takeaways\n\n" + "\n".join(bullets)
+
+
+def build_whiff_notebook(manifest: dict[str, Any]) -> nbf.NotebookNode:
     notebook = nbf.v4.new_notebook()
     notebook["metadata"]["kernelspec"] = {
         "display_name": "Python 3",
@@ -18,52 +243,8 @@ def main() -> None:
     }
     notebook["metadata"]["language_info"] = {"name": "python", "version": "3"}
     notebook["cells"] = [
-        nbf.v4.new_markdown_cell(
-            """# MLB Whiff Probability Model Audit
-
-## TL;DR
-
-The tuned, Platt-calibrated rolling-form plus pitch-type and matchup histogram
-gradient boosting model is the current champion. On the untouched June 12 to
-September 1, 2026 test period, its log loss is **0.42224** versus **0.51854**
-for the smoothed pitch-type/count baseline, an **18.6%** improvement. Calibration
-improves the raw champion's log loss from **0.42359** and expected calibration
-error from **0.0161** to **0.0108**, while ROC-AUC remains **0.7952**.
-
-New 14-day recent-form features and tuned candidates were evaluated through the
-same chronological validation gate. The tuned candidate was promoted; the
-14-day candidates were not. Weather also remains outside the champion scorer.
-
-This is a post-release pitch-quality model: it estimates `P(whiff | swing)` after
-the pitch has been tracked. It is not a pre-pitch forecast and does not predict
-game winners."""
-        ),
-        nbf.v4.new_markdown_cell(
-            """## Context and Methods
-
-The source is `gold.training_pitch_whiff` in
-`database/mlb_pitch_analytics.duckdb`. The mart contains one row per recorded
-swing and excludes same-pitch result text, batted-ball outcomes, run-expectancy
-changes, post-pitch scores, and future rest fields.
-
-### Key assumptions
-
-- 2025 is the training period.
-- March 25 through June 11, 2026 is validation; June 12 through September 1 is
-  the untouched chronological test.
-- The first 70% of validation fits the initial Platt calibrator and the final
-  30% is its acceptance check. After acceptance, it refits on all validation
-  rows before one untouched test evaluation.
-- Current-pitch velocity, movement, release, and location are valid only because
-  the prediction horizon is post-release pitch quality.
-- Rolling history is frozen at the start of each player-game. No current-game
-  event is included in its own form features.
-- Candidate features include 14- and 30-day player form, pitch-type history, and
-  pitcher-batter matchup history. Each must win chronological validation.
-- `tracking_regime` identifies the 2026 Statcast/ABS alignment change.
-
-Field definitions: [Baseball Savant CSV documentation](https://baseballsavant.mlb.com/csv-docs)."""
-        ),
+        nbf.v4.new_markdown_cell(render_whiff_tldr(manifest)),
+        nbf.v4.new_markdown_cell(render_whiff_context(manifest)),
         nbf.v4.new_code_cell(
             """from pathlib import Path
 import json
@@ -149,23 +330,36 @@ plt.tight_layout()
 plt.show()
 champion_monthly"""
         ),
-        nbf.v4.new_markdown_cell(
-            """## Takeaways
-
-- The tuned rolling + pitch-type + matchup candidate won validation and became
-  the raw champion.
-- Validation-fitted Platt calibration reduced untouched-test log loss and ECE
-  without changing ROC-AUC.
-- The new 14-day feature candidates did not win validation, so the production
-  scorer continues to use the validated longer-history feature set.
-- Weather and matchup-only variants remain research candidates rather than
-  claimed production lift.
-- Dashboard fantasy rankings use the calibrated expected-whiff output as one
-  skill component; they are not projected fantasy points."""
-        ),
+        nbf.v4.new_markdown_cell(render_whiff_takeaways(manifest)),
     ]
-    OUTPUT_PATH.write_text(nbf.writes(notebook), encoding="utf-8")
-    print(f"Notebook written: {OUTPUT_PATH}")
+    return notebook
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Build the whiff model audit notebook dynamically from model metrics JSON."
+    )
+    parser.add_argument(
+        "--metrics-json",
+        default=None,
+        help=(
+            "Path to whiff_model_metrics.json (defaults to outputs/models/whiff_model_metrics.json "
+            "with fallback to evidence/ds-evaluation/)."
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        default=str(OUTPUT_PATH),
+        help="Destination path for the generated .ipynb notebook.",
+    )
+    args = parser.parse_args(argv)
+
+    manifest = load_whiff_manifest(args.metrics_json)
+    notebook = build_whiff_notebook(manifest)
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(nbf.writes(notebook), encoding="utf-8")
+    print(f"Notebook written: {output_path}")
 
 
 if __name__ == "__main__":
