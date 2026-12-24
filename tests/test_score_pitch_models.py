@@ -335,6 +335,126 @@ class PitchModelScoringTests(unittest.TestCase):
                 frame["game_date"].max().date().isoformat(), manifest["split"]["test_end"]
             )
 
+    def test_score_run_value_and_stuff_location_leaderboard_contract(self):
+        from sklearn.dummy import DummyRegressor
+        from src.score_pitch_models import (
+            build_stuff_location_leaderboard,
+            score_run_value,
+        )
+
+        # Preserve TARGETS backward compatibility for whiff/hard_hit leaderboards & 500-row cap
+        self.assertEqual(set(TARGETS.keys()), {"whiff", "hard_hit"})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = Path(tmp)
+            # Create simple deterministic regressors for stuff, location, pitching_plus
+            for component, constant_pred in (
+                ("stuff", -0.02),
+                ("location", -0.01),
+                ("pitching_plus", -0.03),
+            ):
+                reg = DummyRegressor(strategy="constant", constant=constant_pred)
+                reg.fit(np.zeros((2, 1)), np.array([constant_pred, constant_pred]))
+                joblib.dump(
+                    {
+                        "pipeline": reg,
+                        "features": ["release_speed"],
+                        "component": component,
+                    },
+                    model_dir / f"run_value_{component}.joblib",
+                )
+
+            manifest = {
+                "split": {"test_start": "2026-07-01", "test_end": "2026-07-04"},
+                "plus_calibration": {
+                    "stuff": {"mean": 0.0, "std": 0.02},
+                    "location": {"mean": 0.0, "std": 0.01},
+                    "pitching_plus": {"mean": 0.0, "std": 0.03},
+                },
+            }
+            (model_dir / "run_value_model_metrics.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+
+            with duckdb.connect(":memory:") as con:
+                con.execute("CREATE SCHEMA gold; CREATE SCHEMA silver")
+                n_a, n_b, n_c = 320, 310, 50
+                total = n_a + n_b + n_c
+                dates = pd.date_range("2026-07-01", "2026-07-04", periods=total)
+                pitchers = [805074] * n_a + [628708] * n_b + [999999] * n_c
+                teams = ["SEA"] * n_a + ["NYM"] * n_b + ["BOS"] * n_c
+                throws = ["R"] * n_a + ["L"] * n_b + ["R"] * n_c
+                training = pd.DataFrame(
+                    {
+                        "pitch_id": np.arange(1, total + 1),
+                        "game_pk": np.arange(1, total + 1) // 20 + 1000,
+                        "game_date": dates,
+                        "season": [2026] * total,
+                        "pitcher_id": pitchers,
+                        "pitcher_team": teams,
+                        "pitcher_throws": throws,
+                        "batter_id": [100] * total,
+                        "pitch_type": ["FF"] * total,
+                        "pitch_family": ["fastball"] * total,
+                        "count_state": ["0-0"] * total,
+                        "release_speed": [95.0] * total,
+                        "target_run_exp": [-0.025] * n_a + [0.015] * n_b + [0.0] * n_c,
+                    }
+                )
+                fact = pd.DataFrame(
+                    {
+                        "pitch_id": np.arange(1, total + 1),
+                        "pitcher_name": ["Marte, Yunior"] * (n_a + n_b) + ["Small Sample"] * n_c,
+                        "pitch_name": ["4-Seam Fastball"] * total,
+                    }
+                )
+                con.register("tmp_rv", training)
+                con.register("tmp_fact", fact)
+                con.execute(
+                    "CREATE TABLE gold.training_pitch_run_value AS SELECT * FROM tmp_rv"
+                )
+                con.execute("CREATE TABLE silver.fact_pitch AS SELECT * FROM tmp_fact")
+
+                scored, _ = score_run_value(con, model_dir)
+                recent_scored, _ = score_run_value(con, model_dir, recent_through="2026-07-04")
+                empty_scored, _ = score_run_value(con, model_dir, recent_through="2026-10-15")
+
+            self.assertEqual(len(scored), total)
+            self.assertEqual(len(recent_scored), total)
+            self.assertTrue(empty_scored.empty)
+            self.assertTrue(build_stuff_location_leaderboard(empty_scored).empty)
+            np.testing.assert_allclose(scored["stuff_plus"].to_numpy(), 110.0)
+            np.testing.assert_allclose(scored["location_plus"].to_numpy(), 110.0)
+            np.testing.assert_allclose(scored["pitching_plus"].to_numpy(), 110.0)
+
+            # Adjust one pitcher's pitching_plus to verify ranking order & min 300 threshold
+            scored.loc[scored["pitcher_id"] == 628708, "pitching_plus"] = 95.0
+            scored.loc[scored["pitcher_id"] == 628708, "predicted_run_exp_pitching_plus"] = 0.015
+            board = build_stuff_location_leaderboard(scored, minimum_sample=300)
+
+            self.assertEqual(board["pitcher_id"].tolist(), [805074, 628708])
+            self.assertEqual(board["pitches"].tolist(), [320, 310])
+            self.assertEqual(board["pitcher_name"].tolist(), ["Marte, Yunior", "Marte, Yunior"])
+            self.assertEqual(board["team"].tolist(), ["SEA", "NYM"])
+            self.assertEqual(board["pitcher_throws"].tolist(), ["R", "L"])
+            for col in (
+                "pitcher_id",
+                "pitcher_name",
+                "team",
+                "pitcher_throws",
+                "pitches",
+                "stuff_plus",
+                "location_plus",
+                "pitching_plus",
+                "expected_run_value_per_100",
+                "observed_run_value_per_100",
+                "first_game_date",
+                "last_game_date",
+            ):
+                self.assertIn(col, board.columns)
+            self.assertAlmostEqual(float(board.iloc[0]["expected_run_value_per_100"]), -3.0, places=6)
+            self.assertAlmostEqual(float(board.iloc[0]["observed_run_value_per_100"]), -2.5, places=6)
+
     @unittest.skipUnless(
         LEADERBOARD_ARTIFACT_AVAILABLE,
         "Generated model leaderboard is not available in this checkout",

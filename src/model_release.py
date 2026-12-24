@@ -10,8 +10,14 @@ from src.artifact_lineage import dataset_identity, digest, verify_receipt
 from src.common import load_config, project_path
 
 
-FEATURE_FILES = ["sql/01_build_silver.sql", "sql/02_build_gold.sql",
-                 "src/train_whiff_model.py", "src/train_hard_hit_model.py", "requirements.txt"]
+FEATURE_FILES = [
+    "sql/01_build_silver.sql",
+    "sql/02_build_gold.sql",
+    "src/train_whiff_model.py",
+    "src/train_hard_hit_model.py",
+    "src/train_run_value_model.py",
+    "requirements.txt",
+]
 
 
 def release_path(config):
@@ -37,7 +43,12 @@ def publish_release(config):
     output = project_path(config["paths"]["outputs_dir"])
     files = {}
     verified = set()
-    for stage in ("train_whiff_model", "train_hard_hit_model", "score_pitch_models"):
+    for stage in (
+        "train_whiff_model",
+        "train_hard_hit_model",
+        "train_run_value_model",
+        "score_pitch_models",
+    ):
         path = output / "lineage" / f"{stage}.json"
         verify_receipt(path, identity, config_hash, verified)
         receipt = json.loads(path.read_text(encoding="utf-8"))
@@ -48,14 +59,27 @@ def publish_release(config):
         if any(argument.split("=", 1)[0] == "--max-rows-per-split" for argument in receipt.get("arguments", [])):
             raise RuntimeError("Limited-row experiment models cannot be released; retrain without row limits.")
         files.update(receipt["files"])
-    for name in ("whiff_test_predictions.parquet", "hard_hit_test_predictions.parquet", "model_leaderboards.csv"):
+    for name in (
+        "whiff_test_predictions.parquet",
+        "hard_hit_test_predictions.parquet",
+        "run_value_test_predictions.parquet",
+        "model_leaderboards.csv",
+        "stuff_location_leaderboard.csv",
+    ):
         path = output / "predictions" / name
         files[str(path.resolve())] = digest(path)
     prediction = json.loads((output / "predictions" / "prediction_manifest.json").read_text())
-    release = {"kind": "frozen_model_release", "dataset": identity, "config_hash": config_hash,
-               "generated_at_utc": datetime.now(timezone.utc).isoformat(), "files": files,
-               "benchmark_targets": prediction["targets"], "leaderboard_rows": prediction["leaderboard_rows"],
-               "feature_contract": {name: digest(project_path(name)) for name in FEATURE_FILES}}
+    release = {
+        "kind": "frozen_model_release",
+        "dataset": identity,
+        "config_hash": config_hash,
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "files": files,
+        "benchmark_targets": prediction["targets"],
+        "benchmark_run_value": prediction.get("run_value"),
+        "leaderboard_rows": prediction["leaderboard_rows"],
+        "feature_contract": {name: digest(project_path(name)) for name in FEATURE_FILES},
+    }
     path = release_path(config)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(release, indent=2), encoding="utf-8")
