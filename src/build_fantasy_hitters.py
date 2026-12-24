@@ -522,6 +522,65 @@ def validate_rates(cache, cutoff, eb_config=None):
     ]
 
 
+def resolve_hitter_eb_priors(
+    season_stats: dict,
+    recent_stats: dict,
+    league: dict,
+    cache,
+    cutoff,
+    *,
+    offline: bool = False,
+    evaluate: bool = False,
+    validation_offsets=(63, 49),
+) -> tuple[dict[str, dict], dict[str, dict] | None, str, list[dict]]:
+    """Fit current MoM priors and apply chronological validation gating.
+
+    In ``--offline`` mode without ``--evaluate``, if the historical validation
+    cache files are missing, rolls back any partial source records appended to
+    ``cache.sources`` and fails safe to naive season rate (``adopted_eb=False``,
+    ``recent_weight=0.0``, ``validation_windows=''``) for every category so
+    unvalidated EB shrinkage is never applied.
+    """
+    current_priors = fit_empirical_bayes_priors(season_stats, recent_stats, league)
+    val_source_start = len(cache.sources)
+    if evaluate or not offline:
+        eb_selection = select_hitter_eb_weights_chronologically(
+            cache, cutoff, validation_offsets=validation_offsets
+        )
+    else:
+        try:
+            eb_selection = select_hitter_eb_weights_chronologically(
+                cache, cutoff, validation_offsets=validation_offsets
+            )
+        except FileNotFoundError:
+            del cache.sources[val_source_start:]
+            eb_selection = None
+    val_sources = list(cache.sources[val_source_start:])
+    validation_windows = ''
+    eb_priors: dict[str, dict] = {}
+    for key in PACE_CATEGORIES:
+        entry = dict(current_priors[key])
+        if eb_selection and key in eb_selection:
+            sel = eb_selection[key]
+            entry.update(
+                recent_weight=float(sel['recent_weight']),
+                adopted_eb=bool(sel['adopted_eb']),
+                validation_season_mae=sel.get('validation_season_mae'),
+                validation_eb_mae=sel.get('validation_eb_mae'),
+                validation_windows=str(sel.get('validation_windows', '')),
+            )
+            if not validation_windows and sel.get('validation_windows'):
+                validation_windows = str(sel['validation_windows'])
+        else:
+            entry.update(
+                adopted_eb=False,
+                recent_weight=0.0,
+                validation_windows='',
+            )
+        eb_priors[key] = entry
+    return eb_priors, eb_selection, validation_windows, val_sources
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='config/pipeline_config.json')
@@ -561,34 +620,15 @@ def main():
         start, end = specs[label]
         skill[label] = contact_metrics(raw[raw.game_date.between(pd.Timestamp(start), pd.Timestamp(end))])
     league = league_rates(stats['season'])
-    current_priors = fit_empirical_bayes_priors(stats['season'], stats['30'], league)
-    val_source_start = len(cache.sources)
-    if args.evaluate or not args.offline:
-        eb_selection = select_hitter_eb_weights_chronologically(cache, cutoff)
-    else:
-        try:
-            eb_selection = select_hitter_eb_weights_chronologically(cache, cutoff)
-        except FileNotFoundError:
-            eb_selection = None
-    val_sources = cache.sources[val_source_start:]
-    validation_windows = ''
-    eb_priors = {}
-    for key in PACE_CATEGORIES:
-        entry = dict(current_priors[key])
-        if eb_selection and key in eb_selection:
-            sel = eb_selection[key]
-            entry.update(
-                recent_weight=float(sel['recent_weight']),
-                adopted_eb=bool(sel['adopted_eb']),
-                validation_season_mae=sel.get('validation_season_mae'),
-                validation_eb_mae=sel.get('validation_eb_mae'),
-                validation_windows=str(sel.get('validation_windows', '')),
-            )
-            if not validation_windows and sel.get('validation_windows'):
-                validation_windows = str(sel['validation_windows'])
-        else:
-            entry['validation_windows'] = ''
-        eb_priors[key] = entry
+    eb_priors, eb_selection, validation_windows, val_sources = resolve_hitter_eb_priors(
+        stats['season'],
+        stats['30'],
+        league,
+        cache,
+        cutoff,
+        offline=args.offline,
+        evaluate=args.evaluate,
+    )
     # Precompute team/player usage once per active current team, not on each UI render.
     latest = raw.sort_values('game_date').groupby('batter_id').tail(1).set_index('batter_id')
     rows = []

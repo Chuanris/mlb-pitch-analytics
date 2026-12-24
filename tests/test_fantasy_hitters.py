@@ -12,6 +12,7 @@ from src.build_fantasy_hitters import (
     league_rates,
     official_stats,
     pace_rates,
+    resolve_hitter_eb_priors,
     select_hitter_eb_weights_chronologically,
     terminal_rows,
     upcoming_games,
@@ -282,6 +283,66 @@ class HitterMetricsTests(unittest.TestCase):
         self.assertAlmostEqual(by_metric['SB']['smoothed_mae'], by_metric['SB']['season_mae'])
         self.assertTrue(by_metric['HR']['adopted_eb'])
         self.assertLess(by_metric['HR']['smoothed_mae'], by_metric['HR']['season_mae'])
+
+    def test_offline_missing_validation_cache_falls_back_to_season_rate_and_rolls_back_sources(self):
+        cutoff = date(2026, 9, 22)
+        season_stats = {
+            pid: make_player_row(
+                pid, pa=200, ab=180, h=40 + (pid % 15), r=20 + (pid % 10),
+                hr=4 + (pid % 7), rbi=20 + (pid % 10), sb=pid % 6,
+            )
+            for pid in range(1, 21)
+        }
+        recent_stats = {
+            pid: make_player_row(pid, pa=50, ab=45, h=10, r=5, hr=1, rbi=5, sb=0)
+            for pid in range(1, 21)
+        }
+        league = league_rates(season_stats)
+
+        class PartialOfflineCache:
+            def __init__(self):
+                self.sources = [{'url': 'https://statsapi.mlb.com/existing', 'fetched_at_utc': '2026-09-22T00:00:00Z', 'sha256': 'abc'}]
+                self.calls = 0
+
+            def get(self, url):
+                self.calls += 1
+                # First two validation calls succeed and append partial sources; third misses cache.
+                if self.calls <= 2:
+                    self.sources.append({'url': url, 'fetched_at_utc': '2026-09-22T00:00:00Z', 'sha256': f'part-{self.calls}'})
+                    return make_stats_payload(season_stats)
+                raise FileNotFoundError(f'Missing offline cache for {url}')
+
+        cache = PartialOfflineCache()
+        eb_priors, eb_selection, validation_windows, val_sources = resolve_hitter_eb_priors(
+            season_stats, recent_stats, league, cache, cutoff, offline=True, evaluate=False
+        )
+
+        # Must fail safe: no unvalidated EB adopted, empty validation_windows, partial sources rolled back.
+        self.assertIsNone(eb_selection)
+        self.assertEqual(validation_windows, '')
+        self.assertEqual(val_sources, [])
+        self.assertEqual(len(cache.sources), 1)
+        self.assertEqual(cache.sources[0]['url'], 'https://statsapi.mlb.com/existing')
+
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertFalse(eb_priors[key]['adopted_eb'])
+            self.assertEqual(eb_priors[key]['recent_weight'], 0.0)
+            self.assertEqual(eb_priors[key]['validation_windows'], '')
+
+        # pace_rates must fall back identically to naive season rate for every category.
+        sample_season = season_stats[1]
+        sample_recent = recent_stats[1]
+        rates = pace_rates(sample_season, sample_recent, league, priors=eb_priors)
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            denom = 'ab' if key == 'h' else 'pa'
+            self.assertAlmostEqual(rates[key], sample_season[key] / sample_season[denom])
+
+        # With --offline --evaluate, missing validation cache must still raise FileNotFoundError.
+        strict_cache = PartialOfflineCache()
+        with self.assertRaises(FileNotFoundError):
+            resolve_hitter_eb_priors(
+                season_stats, recent_stats, league, strict_cache, cutoff, offline=True, evaluate=True
+            )
 
 
 if __name__=='__main__':unittest.main()
