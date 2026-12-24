@@ -2,35 +2,44 @@
 
 [![Data platform CI](https://github.com/Chuanris/mlb-pitch-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/Chuanris/mlb-pitch-analytics/actions/workflows/ci.yml)
 
-An end-to-end MLB Statcast platform: **1.4M+ pitches** flow through a tested Python → DuckDB/dbt medallion pipeline into pitch-quality models and a bilingual React dashboard for fantasy-baseball research.
+An end-to-end MLB Statcast data science and analytics platform: **1.40M+ regular-season pitches** flow through a tested Python → DuckDB/dbt medallion pipeline into calibrated LightGBM pitch-quality classifiers, Stuff+/Location+/Pitching+ run-value models, conformal pregame strikeout forecasts, a quasi-experimental causal study, and a bilingual React dashboard.
 
-**[Live dashboard](https://chuanris.github.io/mlb-pitch-analytics/)** · [Engineering evidence](docs/PORTFOLIO.md) · [Operations guide](docs/OPERATIONS.md)
+**[Live dashboard](https://chuanris.github.io/mlb-pitch-analytics/)** · [Data Science methodology](docs/DATA_SCIENCE.md) · [Portfolio evidence](docs/PORTFOLIO.md) · [Operations guide](docs/OPERATIONS.md)
 
 [![Dashboard: ranked pitcher matchups, decision rail, and expected vs. observed whiff](docs/images/dashboard-fantasy.jpg)](https://chuanris.github.io/mlb-pitch-analytics/)
 
 ## At a glance
 
-- **Data:** 1,403,065 cleaned pitch rows across 4,788 games and 1,128 pitchers (2025 season through September 22, 2026), guarded by 33 SQL quality checks and an official MLB feed reconciliation.
-- **Models:** gradient-boosted whiff and hard-hit models evaluated on a fixed out-of-time test period; the calibrated whiff champion lifts ROC AUC from 0.629 to 0.795 over a smoothed baseline.
-- **Product:** a 2027 draft-prep board ranks 462 qualified pitchers within role (starter or reliever) on whiff, chase, zone, and hard-hit percentiles, and flags year-over-year velocity, whiff, new-pitch, and stuff-versus-results changes as breakout or regression candidates.
-- **Engineering:** dbt (20 data tests), Airflow 3 DAG, PostgreSQL operational store, Terraform for GCS/BigQuery, and a six-job GitHub Actions CI.
+- **Data:** `1,403,067` cleaned regular-season pitch rows across `4,787` games and `1,128` pitchers (`2025-03-18` through `2026-09-22`, plus `542` unclassified pitches quarantined in `silver.untracked_pitch`), guarded by `39` SQL quality checks and an official MLB feed reconciliation.
+- **Pitch-quality & run-value models:** Physics-engineered LightGBM champions (`lightgbm_physics_eb_rolling_platt_calibrated` and `lightgbm_physics_eb_rolling_beta_calibrated`) evaluated on a fixed out-of-time test window (`2026-06-13` to `2026-09-03`) lift whiff ROC AUC from `0.6289` to `0.8018` (`-19.6%` log loss) and hard-hit ROC AUC from `0.5738` to `0.7183` (`-10.5%` log loss), alongside 2025 OOF-calibrated Stuff+, Location+, and Pitching+ run-value models.
+- **Forecasting, causal inference & decision evaluation:** Pregame starter strikeout forecasting (`gbdt_poisson_k`, MAE `1.788` K with `80.1%` adaptive conformal coverage at `4.852` K width), validation-gated Empirical Bayes hitter projections, offline waiver-streaming and 2025→2026 Draft Board backtests, and a matched DiD + cross-fitted DR AIPW pitch-arsenal causal study — all audited in six compact versioned JSON manifests under [`evidence/ds-evaluation/`](evidence/ds-evaluation/) (`224,740` bytes total).
+- **Data engineering:** dbt (20 data tests), Airflow 3 DAG, PostgreSQL operational store, Terraform for GCS/BigQuery, and a six-job GitHub Actions CI enforcing numeric parity between evidence manifests, docs, and audit notebooks.
 
-**Stack:** Python · pandas · scikit-learn · DuckDB · SQL · dbt · Airflow · PostgreSQL · Terraform · GCP (GCS, BigQuery) · React · Vite
+**Stack:** Python · LightGBM · scikit-learn · SHAP · statsmodels · SciPy · pandas · DuckDB · SQL · dbt · Airflow · PostgreSQL · Terraform · GCP (GCS, BigQuery) · React · Vite
 
-## Model results
+## Data science results
 
-Chronological split; test period June 13 – September 3, 2026. Each model is compared with a smoothed group baseline (pitch type × count × batter side) fit on the same training data.
+All models use a fixed chronological split (`2025` train through `2025-09-28`; `2026-03-25` to `2026-06-12` validation; `2026-06-13` to `2026-09-03` untouched test) and paired game-clustered bootstrap 95% confidence intervals (`n_boot = 1,000`, `1,069` test games). Full methodology, ablations, SHAP attribution, drift metrics, and null/negative findings are documented in [Data Science methodology](docs/DATA_SCIENCE.md) and [`evidence/ds-evaluation/`](evidence/ds-evaluation/).
 
-| Target | Test rows | Model | ROC AUC | Log loss | vs. baseline |
-| --- | ---: | --- | ---: | ---: | ---: |
-| Whiff, P(whiff \| swing) | 150,945 swings | Smoothed baseline | 0.629 | 0.518 | — |
-| | | Logistic regression | 0.721 | 0.477 | −8.0% log loss |
-| | | **Calibrated HistGradientBoosting (champion)** | **0.795** | **0.422** | **−18.6% log loss** |
-| Hard hit (95+ mph) | 54,816 batted balls | Smoothed baseline | 0.574 | 0.658 | — |
-| | | Logistic regression | 0.638 | 0.636 | −3.4% log loss |
-| | | **HistGradientBoosting + pitch type + matchup (champion)** | **0.712** | **0.594** | **−9.8% log loss** |
+### Pitch-quality classifiers and Stuff+ / Location+ / Pitching+
 
-The whiff champion is Platt-calibrated (expected calibration error 0.011 on the test period). Both models use features of the pitch being scored, so they describe pitch quality after the fact and are not pre-pitch forecasts; see [Interpretation and limits](#interpretation-and-limits).
+| Target | Test rows | Model | Metric 1 | Metric 2 | vs. baseline (95% game-clustered CI) |
+| --- | ---: | --- | ---: | ---: | --- |
+| Whiff `P(whiff \| swing)` | 150,947 | `smoothed_group_baseline` | ROC AUC 0.6289 | Log loss 0.51816 | — |
+| | | `logistic_regression` | ROC AUC 0.7206 | Log loss 0.47692 | −8.0% log loss |
+| | | **`lightgbm_physics_eb_rolling_platt_calibrated`** | **ROC AUC 0.8018** | **Log loss 0.41659** (ECE 0.0077) | **−0.10157** (`[-0.10389, -0.09950]`, −19.6%) |
+| Hard hit `P(EV >= 95 \| BBE)` | 54,819 | `smoothed_group_baseline` | ROC AUC 0.5738 | Log loss 0.65815 | — |
+| | | `logistic_regression` | ROC AUC 0.6377 | Log loss 0.63539 | −3.5% log loss |
+| | | **`lightgbm_physics_eb_rolling_beta_calibrated`** | **ROC AUC 0.7183** | **Log loss 0.58881** (ECE 0.0113) | **−0.06934** (`[-0.07209, -0.06663]`, −10.5%) |
+| Run value (`delta_run_exp`) | 313,857 | **Stuff+** (`hist_gradient_boosting`, physics only) | RMSE **0.222776** | R² 0.000660 | −0.000074 vs. constant mean (`p < 0.001`) |
+| | | **Location+** (`lightgbm`, location + count) | RMSE **0.219271** | R² 0.031858 | −0.003579 vs. constant mean (`p < 0.001`) |
+| | | **Pitching+** (`hist_gradient_boosting`, combined) | RMSE **0.219119** | R² 0.033202 | −0.003731 vs. constant mean (`p < 0.001`) |
+
+- **Pregame starter K forecast (`2,130` test starts, `1,065` games):** `gbdt_poisson_k` (beating `negbin_glm`, `workload_opponent`, and `recent_starts`) achieves test **MAE `1.788` K** (RMSE `2.232`, CRPS `1.241`), a **−0.075 K** MAE improvement over `recent_starts` (`95% CI [-0.099, -0.050], p < 0.001`). Adaptive conformal intervals hit **80.1%** test coverage at **4.852 K** mean width (`16.1%` narrower than `5.780 K` parametric NegBin intervals).
+- **Quasi-experimental pitch-arsenal causal study (`79` matched 1:1 pairs, `max |SMD|` `0.436 -> 0.057`):** Adding a qualifying pitch type (`2025 -> 2026`) is **indistinguishable from null on whiff rate** (DiD **`+0.0028`**, `p = 0.604`; cross-fitted DR AIPW **`+0.0072`**, `p = 0.067`; concurrent velocity drives whiff gains at `+0.94 pp/mph, p = 0.0024`), while improving **run value / 100 pitches** significantly (DiD **`-0.671`**, `p = 0.0003`; AIPW **`-0.639`**, `p < 0.0001`). Refutation caveat: pre-trend and mid-2025 placebo checks pass, but negative control `fb_release_pos_z` fails (`-0.042 ft, p = 0.033`), indicating a concurrent arm-slot shift among adopters.
+- **Validation-gated EB hitters & policy backtests:** Method-of-Moments EB improves `R`, `RBI`, and `H` conditional test MAE while auto-rejecting `SB` (`0.0000` delta) to prevent prior regression; waiver streaming shows directional gains over heuristic at `K = 5` (`7.138` K vs. `6.708` K across 13 test weeks, CIs crossing zero) and significant lift at `K = 3` (`+1.179` K/start, `p < 0.001`); 2025→2026 Draft Board backtesting (`n = 321`) confirmed non-significant composite `rho` deltas (`p = 0.586`, `p = 0.836`), so production `0.40/0.25/0.20/0.15` weights were retained.
+
+Both pitch-quality classifiers and Stuff+/Location+/Pitching+ use features of the pitch being scored, so they describe post-release pitch quality and are not pre-pitch forecasts; see [Interpretation and limits](#interpretation-and-limits) and audit notebooks [`02_whiff_model_evaluation.ipynb`](notebooks/02_whiff_model_evaluation.ipynb), [`03_hard_hit_model_evaluation.ipynb`](notebooks/03_hard_hit_model_evaluation.ipynb), and [`04_causal_pitching_study.ipynb`](notebooks/04_causal_pitching_study.ipynb).
 
 ## How the system fits together
 
@@ -41,9 +50,10 @@ flowchart LR
     X --> B["Bronze: dated Parquet and raw tables"]
     B --> V["Silver: DuckDB pitch and game facts"]
     V --> G["Gold: SQL analysis marts"]
-    V --> M["Pitch models and pregame K baseline"]
+    V --> M["Pitch quality, Stuff+, K forecast & causal study"]
     G --> J["Reviewed JSON snapshot"]
     M --> J
+    M --> E["Versioned DS evidence manifests"]
     J --> U["Static React dashboard"]
     O["Live MLB schedule and game feeds"] --> R["Official source reconciliation"]
     B --> R
@@ -57,10 +67,10 @@ The public dashboard is a published snapshot. Its data cutoff may differ from th
 
 | Workspace | What it helps answer |
 | --- | --- |
-| **Fantasy** | Which pitchers merit a closer look across recent skill, upcoming starts, and league needs? |
-| **Hitters** | Which available hitters fit open lineup dates and specific 5×5 category needs? |
-| **Compare** | How do two or three pitchers differ in observed skill and next-start strikeout baselines? |
-| **Models** | How did the pitch-quality models perform on a fixed chronological test period? |
+| **Fantasy** | Which pitchers merit a closer look across recent skill, Stuff+/Pitching+, upcoming starts, and 2027 draft-prep breakout/regression flags? |
+| **Hitters** | Which available hitters fit open lineup dates and 5×5 category needs using validation-gated Empirical Bayes rate projections? |
+| **Compare** | How do two or three pitchers differ in observed skill and adaptive-conformal next-start strikeout forecasts? |
+| **Models** | How did pitch-quality classifiers, Stuff+/Location+/Pitching+, SHAP feature groups, drift PSI, policy backtests, and the causal study perform? |
 | **Pitch Lab** | How do pitch mix, location, count, handedness, and outcomes relate? |
 
 The interface supports English and Traditional Chinese. The hitter player pool is saved in the browser; it is not a live connection to a fantasy league.
@@ -71,11 +81,9 @@ These are dated measurements, not claims that every source, deployment, or futur
 
 | Evidence | Result | Scope |
 | --- | --- | --- |
-| Reviewed local snapshot, September 23, 2026 | Data through September 22; 1,437,857 Raw rows across all game types, 1,408,305 regular-season Raw rows, 1,403,065 Silver pitch rows, 4,788 games, and 1,128 pitchers | Local DuckDB and reviewed dashboard snapshot; the public site may show an earlier version |
-| Pipeline verification, September 21, 2026 | 33/33 SQL quality checks passed; 32/32 model-release files verified; health check passed at run time | Local data and artifact lineage |
-| Project checks, September 23, 2026 | 163 Python tests passed, three PostgreSQL integration tests skipped locally; 14 focused MLB dashboard, payload, and snapshot tests passed; production build, protected-runtime verification, and Chrome prepublication smoke passed | Local environment; PostgreSQL service tests have a separate CI job |
-| Dashboard payload, September 23, 2026 | Reviewed snapshot reduced from 45,673,684 to 42,985,307 bytes (5.9%); self-contained HTML reduced from 48,743,348 to 46,055,078 bytes (5.5%); deterministic gzip-9 size is 3,498,200 bytes | Same 71,677-row `pitch_summary` grain and calculations; CI enforces source, build, gzip, query-size, and row-count budgets |
-| Dashboard payload, December 14, 2026 | Lossless `pitch_summary` encoding (zero counts and duplicate measured-ball counts omitted) cut the snapshot from 42,985,307 to 38,412,131 bytes (10.6%) and the HTML from 46,080,098 to 41,506,922 bytes (9.9%); gzip-9 3,443,955 bytes | Every dashboard aggregate, Pitch Lab table and draft-board row recomputed identically before and after; see `src/snapshot_compaction.py` |
+| Reviewed local dataset, pinned through September 22, 2026 | `1,437,857` Raw rows across all game types, `1,408,305` regular-season Raw rows, `1,403,067` cleaned Silver pitch rows (`542` quarantined in `silver.untracked_pitch`), `4,787` games, and `1,128` pitchers; `39/39` SQL quality checks passed | Local DuckDB and reviewed dashboard snapshot; the public site may show an earlier version |
+| [Data Science evaluation manifests](evidence/ds-evaluation/), December 24, 2026 | Six schema-validated JSON manifests (`224,740` bytes total, `< 500 KB` budget) locking whiff/hard-hit/Stuff+ metrics, SHAP & PSI drift (`max PSI = 0.0246`), conformal start forecasts, hitter EB validation, policy/Draft Board backtests, and causal DiD/AIPW results | Reproducible from `config/cloud_pinned_2026_09_22.json`; CI asserts numeric parity across manifests, docs, and notebooks |
+| Dashboard payload, December 24, 2026 | Reviewed snapshot `38,464,832` bytes (vs. `44,000,000` budget; down from `45,673,684` originally); self-contained HTML `41,576,449` bytes; deterministic gzip-9 `3,461,381` bytes | Same `71,677`-row `pitch_summary` grain plus merged DS diagnostics; CI enforces source, build, gzip, query-size, and row-count budgets |
 | [DuckDB benchmark](docs/SQL_PERFORMANCE.md), September 12, 2026 | Four workloads over **1,355,356** pitch facts; 1/2/4/8-thread results matched by checksum; best measured scan and join median speedups were 1.93× and 1.95× | Warm local DuckDB runs on one machine, before the later data refresh |
 | [Data platform CI run](https://github.com/Chuanris/mlb-pitch-analytics/actions/runs/34642844311) | Six jobs passed, including Python, PostgreSQL, dbt, BigQuery target parsing, Terraform validation, and Airflow plan execution | BigQuery and Terraform checks did not run a live GCP deployment |
 
@@ -183,6 +191,7 @@ The payload check reads the reviewed snapshot and built HTML, then enforces the 
 
 | Area | Inspectable evidence | Current boundary |
 | --- | --- | --- |
+| Data science & causal inference | [Methodology, ablations, SHAP, drift, conformal K, EB hitters, policy backtests, and causal study](docs/DATA_SCIENCE.md) + [6 versioned JSON manifests](evidence/ds-evaluation/) | Fixed `2026-06-13`–`2026-09-03` test split; observational causal study notes `fb_release_pos_z` negative-control caveat |
 | SQL and parallelism | [Benchmark inputs, plans, checksums, median and p95](docs/SQL_PERFORMANCE.md) | Local DuckDB behavior, not distributed MPP performance |
 | Transformation | [dbt models, incremental rerun, and 20 data tests](docs/DBT.md) | DuckDB build verified; BigQuery target parsed and contract-tested |
 | OLTP | [PostgreSQL schema and service-backed CI tests](docs/OLTP.md) | Operational companion, not the analytical warehouse |
@@ -193,8 +202,8 @@ The payload check reads the reviewed snapshot and built HTML, then enforces the 
 
 ## Interpretation and limits
 
-- The whiff model estimates `P(whiff | swing)` after a tracked pitch. The hard-hit model scores eligible batted balls using measured contact data. Both can use features from the current pitch and must not be presented as pre-pitch forecasts.
-- Compare includes a separate **pregame** strikeout baseline. Its fixed chronological test period ends September 3, 2026; later data refreshes do not silently change test membership. Historical backtests are conditional on the pitcher actually starting. Injury, lineup, and pitch-limit information is incomplete.
+- The whiff model estimates `P(whiff | swing)`, the hard-hit model scores eligible batted balls using pre-contact pitch tracking, and Stuff+/Location+/Pitching+ score per-pitch `delta_run_exp`. All three describe post-release pitch quality and must not be presented as pre-pitch forecasts.
+- Compare includes a separate **pregame** strikeout forecast (`gbdt_poisson_k`) with adaptive conformal 80% prediction intervals. Its fixed chronological test period ends September 3, 2026; later data refreshes do not silently change test membership. Historical backtests are conditional on the pitcher actually starting; confirmed lineups, injury exits, and pitch-limit information are incomplete.
 - A live forecast remains pending until an observed outcome is available. Postponed games and changed starters are not scored as zero strikeouts. See the [forecast monitoring guide](docs/OPERATIONS.md).
 - `Whiff rate = whiffs / swings`; `chase rate = out-of-zone swings / out-of-zone pitches`; `hard-hit rate = 95+ mph batted balls / batted balls with measured exit velocity`. Review denominators and sample sizes before comparing players.
 - The dashboard supports fantasy research. It does not know every league's roster availability or scoring rules and does not guarantee decisions or outcomes.

@@ -9,6 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 AI_GUIDE = ROOT / "docs" / "AI_WORKFLOW.md"
+DATA_SCIENCE_GUIDE = ROOT / "docs" / "DATA_SCIENCE.md"
 SQL_GUIDE = ROOT / "docs" / "SQL_PERFORMANCE.md"
 SOURCE_RECONCILIATION = ROOT / "docs" / "SOURCE_RECONCILIATION.md"
 PORTFOLIO = ROOT / "docs" / "PORTFOLIO.md"
@@ -17,6 +18,16 @@ README = ROOT / "README.md"
 PR_TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 SOURCE_AUDIT = ROOT / "evidence" / "mlb-source-audit" / "2026-09-09_2026-09-20.json"
+DS_EVIDENCE_DIR = ROOT / "evidence" / "ds-evaluation"
+EXPECTED_DS_MANIFESTS = (
+    "model_evaluation_summary.json",
+    "model_diagnostics.json",
+    "start_forecast_summary.json",
+    "hitter_eb_validation.json",
+    "policy_backtest.json",
+    "causal_study.json",
+)
+DS_EVIDENCE_MAX_BYTES = 500_000
 
 
 class PortfolioEvidenceContractTests(unittest.TestCase):
@@ -146,6 +157,244 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
     def test_readme_language_claim_matches_english_only_readme(self):
         self.assertFalse(any("\u4e00" <= character <= "\u9fff" for character in self.readme))
         self.assertIn("English-only README", self.portfolio)
+
+    def test_ds_evidence_manifests_exist_and_stay_compact(self):
+        self.assertTrue(DS_EVIDENCE_DIR.is_dir(), "evidence/ds-evaluation/ directory is missing")
+        total_bytes = 0
+        for filename in EXPECTED_DS_MANIFESTS:
+            path = DS_EVIDENCE_DIR / filename
+            self.assertTrue(path.is_file(), f"Missing DS evidence manifest: {filename}")
+            size = path.stat().st_size
+            self.assertGreater(size, 0, f"Empty DS evidence manifest: {filename}")
+            total_bytes += size
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload.get("schema_version"), "1.0.0")
+        dir_total = sum(p.stat().st_size for p in DS_EVIDENCE_DIR.rglob("*") if p.is_file())
+        self.assertLess(
+            dir_total,
+            DS_EVIDENCE_MAX_BYTES,
+            f"evidence/ds-evaluation/ total size {dir_total:,} bytes exceeds {DS_EVIDENCE_MAX_BYTES:,} bytes",
+        )
+
+    def test_readme_and_docs_match_ds_evidence_metrics(self):
+        self.assertTrue(DATA_SCIENCE_GUIDE.is_file(), "docs/DATA_SCIENCE.md is missing")
+        ds_doc = DATA_SCIENCE_GUIDE.read_text(encoding="utf-8")
+
+        eval_summary = json.loads(
+            (DS_EVIDENCE_DIR / "model_evaluation_summary.json").read_text(encoding="utf-8")
+        )
+        diagnostics = json.loads(
+            (DS_EVIDENCE_DIR / "model_diagnostics.json").read_text(encoding="utf-8")
+        )
+        start_forecast = json.loads(
+            (DS_EVIDENCE_DIR / "start_forecast_summary.json").read_text(encoding="utf-8")
+        )
+        hitter_eb = json.loads(
+            (DS_EVIDENCE_DIR / "hitter_eb_validation.json").read_text(encoding="utf-8")
+        )
+        policy = json.loads(
+            (DS_EVIDENCE_DIR / "policy_backtest.json").read_text(encoding="utf-8")
+        )
+        causal = json.loads(
+            (DS_EVIDENCE_DIR / "causal_study.json").read_text(encoding="utf-8")
+        )
+
+        # Cross-links
+        self.assertIn("docs/DATA_SCIENCE.md", self.readme)
+        self.assertIn("evidence/ds-evaluation/", self.readme)
+        self.assertIn("evidence/ds-evaluation/", ds_doc)
+
+        # Whiff & Hard-hit champions, ROC AUC, log loss, and bootstrap 95% CIs
+        whiff = eval_summary["whiff"]
+        whiff_champ = whiff["champion"]
+        whiff_test = whiff["metrics"][whiff_champ]["test"]
+        whiff_boot = whiff["test_bootstrap_vs_baseline"]
+
+        hh = eval_summary["hard_hit"]
+        hh_champ = hh["champion"]
+        hh_test = hh["metrics"][hh_champ]["test"]
+        hh_boot = hh["test_bootstrap_vs_baseline"]
+
+        # Run-value (Stuff+ / Location+ / Pitching+)
+        rv = eval_summary["run_value"]
+        stuff_rmse = rv["metrics"]["stuff"]["test"]["rmse"]
+        loc_rmse = rv["metrics"]["location"]["test"]["rmse"]
+        pp_rmse = rv["metrics"]["pitching_plus"]["test"]["rmse"]
+        pp_boot = rv["test_bootstraps"]["pitching_plus_vs_baseline"]
+
+        # Start forecast & adaptive conformal intervals
+        sf_champ = start_forecast["champion"]
+        sf_row = next(m for m in start_forecast["models"] if m["model"] == sf_champ)
+        sf_boot = start_forecast["bootstrap_vs_recent_starts"]
+
+        # Causal ATTs & refutation
+        whiff_did = causal["estimators"]["whiff_rate"]["did"]
+        whiff_aipw = causal["estimators"]["whiff_rate"]["aipw"]
+        rv_did = causal["estimators"]["run_value_per_100"]["did"]
+        rv_aipw = causal["estimators"]["run_value_per_100"]["aipw"]
+        neg_ctrl_z = causal["refutations"]["negative_control"]["fb_release_pos_z"]
+        max_smd_before = causal["covariate_balance"]["max_abs_smd_before"]
+        max_smd_after = causal["covariate_balance"]["max_abs_smd_after"]
+
+        shared_expected_tokens = (
+            whiff_champ,
+            f"{whiff_test['rows']:,}",
+            f"{whiff_test['roc_auc']:.4f}",
+            f"{whiff_test['log_loss']:.5f}",
+            f"{whiff_test['expected_calibration_error']:.4f}",
+            f"{whiff_boot['ci_low']:.5f}",
+            f"{whiff_boot['ci_high']:.5f}",
+            hh_champ,
+            f"{hh_test['rows']:,}",
+            f"{hh_test['roc_auc']:.4f}",
+            f"{hh_test['log_loss']:.5f}",
+            f"{hh_boot['ci_low']:.5f}",
+            f"{hh_boot['ci_high']:.5f}",
+            f"{stuff_rmse:.6f}",
+            f"{loc_rmse:.6f}",
+            f"{pp_rmse:.6f}",
+            sf_champ,
+            f"{sf_row['mae']:.3f}",
+            f"{sf_row['mean_interval_width']:.3f}",
+            f"{sf_row['interval_coverage'] * 100:.1f}%",
+            f"{sf_boot['ci_low']:.3f}",
+            f"{sf_boot['ci_high']:.3f}",
+            f"{rv_did['att']:.3f}",
+            f"{rv_aipw['att']:.3f}",
+            f"{whiff_did['att']:+.4f}",
+            f"{whiff_aipw['att']:+.4f}",
+            "1,403,067",
+            "4,787",
+        )
+        for doc_name, document in (("README.md", self.readme), ("docs/DATA_SCIENCE.md", ds_doc)):
+            for token in shared_expected_tokens:
+                self.assertIn(token, document, f"{doc_name} missing DS evidence token {token!r}")
+            # Reject stale model/count tokens
+            for stale in ("1,403,065", "4,788 games", "150,945 swings", "54,816 batted balls", "ridge_k"):
+                self.assertNotIn(stale, document, f"{doc_name} still contains stale token {stale!r}")
+
+        # Detailed DS guide parity (diagnostics, hitter EB, policy backtest, draft board, causal refutations)
+        sb_row = next(c for c in hitter_eb["categories"] if c["metric"] == "SB")
+        hr_row = next(c for c in hitter_eb["categories"] if c["metric"] == "HR")
+        rbi_row = next(c for c in hitter_eb["categories"] if c["metric"] == "RBI")
+        self.assertFalse(sb_row["adopted_eb"])
+
+        k5 = policy["streaming_policy_backtest"]["by_k"]["5"]["policies"]
+        draft = policy["draft_board_cross_season_backtest"]
+        orig_rho = draft["variants"]["original_draft_board"]["targets"]["composite_2026_skill"]["spearman_rho"]
+        stab_p = draft["comparisons_vs_original"]["stability_weighted_observed"]["composite_2026_skill"]["p_value"]
+        oof_p = draft["comparisons_vs_original"]["oof_model_enhanced"]["composite_2026_skill"]["p_value"]
+        max_psi = diagnostics["feature_drift"]["summary"]["max_psi"]
+
+        for token in (
+            f"{pp_boot['diff']:.6f}",
+            f"{sf_row['bayes_interval_width_80']:.3f}",
+            "negbin_glm",
+            f"{max_psi:.4f}",
+            f"{rbi_row['mae_delta_eb_minus_season']:.4f}",
+            f"{hr_row['mae_delta_eb_minus_season']:+.4f}",
+            "0.0000",
+            f"{k5['model_k_forecast']['realized_means']['strikeouts']:.3f}",
+            f"{k5['learned_ridge_policy']['realized_means']['strikeouts']:.3f}",
+            f"{k5['heuristic_stream_score']['realized_means']['strikeouts']:.3f}",
+            f"{draft['sample']['qualified_both_seasons']}",
+            f"{orig_rho:.3f}",
+            f"{stab_p:.3f}",
+            f"{oof_p:.3f}",
+            f"{max_smd_before:.3f}",
+            f"{max_smd_after:.3f}",
+            f"{neg_ctrl_z['att']:.3f}",
+            f"{neg_ctrl_z['p_value']:.3f}",
+            f"{causal['refutations']['sensitivity']['run_value_per_100']['e_value_point']:.2f}",
+        ):
+            self.assertIn(token, ds_doc, f"docs/DATA_SCIENCE.md missing detailed token {token!r}")
+
+    def test_notebooks_have_zero_stale_hardcoded_metrics(self):
+        eval_summary = json.loads(
+            (DS_EVIDENCE_DIR / "model_evaluation_summary.json").read_text(encoding="utf-8")
+        )
+        causal = json.loads(
+            (DS_EVIDENCE_DIR / "causal_study.json").read_text(encoding="utf-8")
+        )
+
+        def read_tldr(notebook_name: str) -> str:
+            nb = json.loads((ROOT / "notebooks" / notebook_name).read_text(encoding="utf-8"))
+            return "".join(nb["cells"][0]["source"])
+
+        whiff = eval_summary["whiff"]
+        whiff_champ = whiff["champion"]
+        whiff_test = whiff["metrics"][whiff_champ]["test"]
+        whiff_base = whiff["metrics"]["smoothed_group_baseline"]["test"]
+        nb02_tldr = read_tldr("02_whiff_model_evaluation.ipynb")
+        for token in (
+            whiff_champ,
+            f"{whiff_test['log_loss']:.5f}",
+            f"{whiff_base['log_loss']:.5f}",
+            f"{whiff_test['roc_auc']:.4f}",
+        ):
+            self.assertIn(token, nb02_tldr)
+        for stale in ("0.422", "0.795"):
+            self.assertNotIn(stale, nb02_tldr)
+
+        hh = eval_summary["hard_hit"]
+        hh_champ = hh["champion"]
+        hh_test = hh["metrics"][hh_champ]["test"]
+        hh_base = hh["metrics"]["smoothed_group_baseline"]["test"]
+        nb03_tldr = read_tldr("03_hard_hit_model_evaluation.ipynb")
+        for token in (
+            hh_champ,
+            f"{hh_test['log_loss']:.5f}",
+            f"{hh_base['log_loss']:.5f}",
+            f"{hh_test['roc_auc']:.4f}",
+        ):
+            self.assertIn(token, nb03_tldr)
+        for stale in ("0.594", "0.712"):
+            self.assertNotIn(stale, nb03_tldr)
+
+        nb04_tldr = read_tldr("04_causal_pitching_study.ipynb")
+        for token in (
+            str(causal["sample_counts"]["matched_pairs"]),
+            f"{causal['covariate_balance']['max_abs_smd_before']:.3f}",
+            f"{causal['covariate_balance']['max_abs_smd_after']:.3f}",
+            f"{causal['estimators']['whiff_rate']['did']['att']:+.4f}",
+            f"{causal['estimators']['whiff_rate']['aipw']['att']:+.4f}",
+            f"{causal['estimators']['run_value_per_100']['did']['att']:.3f}",
+            f"{causal['estimators']['run_value_per_100']['aipw']['att']:.3f}",
+            "FAIL",
+        ):
+            self.assertIn(token, nb04_tldr)
+
+    def test_portfolio_has_separate_ds_and_de_resume_tracks(self):
+        eval_summary = json.loads(
+            (DS_EVIDENCE_DIR / "model_evaluation_summary.json").read_text(encoding="utf-8")
+        )
+        start_forecast = json.loads(
+            (DS_EVIDENCE_DIR / "start_forecast_summary.json").read_text(encoding="utf-8")
+        )
+        causal = json.loads(
+            (DS_EVIDENCE_DIR / "causal_study.json").read_text(encoding="utf-8")
+        )
+
+        self.assertIn("Data Science Track", self.portfolio)
+        self.assertIn("Data Engineering Track", self.portfolio)
+        self.assertIn("資料科學", self.portfolio)
+        self.assertIn("資料工程", self.portfolio)
+        self.assertIn("[Data Science methodology](DATA_SCIENCE.md)", self.portfolio)
+        self.assertIn("../evidence/ds-evaluation/", self.portfolio)
+        self.assertIn("1,403,067", self.portfolio)
+
+        whiff_test = eval_summary["whiff"]["metrics"][eval_summary["whiff"]["champion"]]["test"]
+        sf_row = next(
+            m for m in start_forecast["models"] if m["model"] == start_forecast["champion"]
+        )
+        rv_did = causal["estimators"]["run_value_per_100"]["did"]["att"]
+        for token in (
+            f"{whiff_test['roc_auc']:.4f}",
+            f"{whiff_test['log_loss']:.5f}",
+            f"{sf_row['mae']:.3f}",
+            f"{rv_did:.3f}",
+        ):
+            self.assertIn(token, self.portfolio)
 
 
 if __name__ == "__main__":
