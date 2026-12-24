@@ -1138,7 +1138,33 @@ def evaluate_backtest(
     return manifest, predictions
 
 
+UPCOMING_SLOT_COLUMNS = [
+    "game_pk",
+    "pitcher_team",
+    "probable_status",
+    "pitcher_id",
+    "game_datetime_utc",
+    "game_date",
+]
+
+
+def _read_upcoming_slots(path: Path) -> pd.DataFrame:
+    if path.exists() and path.stat().st_size == 0:
+        return pd.DataFrame(columns=UPCOMING_SLOT_COLUMNS)
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame(columns=UPCOMING_SLOT_COLUMNS)
+
+
 def upcoming_predictions(slots: pd.DataFrame, history: PregameHistory, model: dict, now: datetime) -> pd.DataFrame:
+    columns = [
+        "game_pk", "pitcher_id", "pitcher_name", "pitcher_team", "opponent_team", "game_date",
+        "game_datetime_utc", "generated_at_utc", "model", "predicted_k", "lower_k", "upper_k", "prior_starts",
+        "last_start_date", "expected_batters_faced", "pitcher_k_rate", "opponent_k_rate", "feature_data_through", "sample_status",
+    ]
+    if slots.empty:
+        return pd.DataFrame(columns=columns)
     rows = []
     slots = slots.drop_duplicates(["game_pk", "pitcher_team"])
     for slot in slots.to_dict("records"):
@@ -1190,11 +1216,6 @@ def upcoming_predictions(slots: pd.DataFrame, history: PregameHistory, model: di
             "feature_data_through": features["feature_data_through"],
             "sample_status": "Limited starting history" if features["prior_starts"] < 3 else "At least 3 prior starts",
         })
-    columns = [
-        "game_pk", "pitcher_id", "pitcher_name", "pitcher_team", "opponent_team", "game_date",
-        "game_datetime_utc", "generated_at_utc", "model", "predicted_k", "lower_k", "upper_k", "prior_starts",
-        "last_start_date", "expected_batters_faced", "pitcher_k_rate", "opponent_k_rate", "feature_data_through", "sample_status",
-    ]
     return pd.DataFrame(rows, columns=columns).sort_values(["game_date", "predicted_k"], ascending=[True, False])
 
 
@@ -1276,7 +1297,7 @@ def main():
     model["code_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     model["model_version"] = hashlib.sha256(json.dumps(model, sort_keys=True).encode()).hexdigest()[:16]
     now = datetime.now(timezone.utc)
-    forecasts = upcoming_predictions(pd.read_csv(output / "fantasy" / "matchup_stream_planner.csv"), history, model, now)
+    forecasts = upcoming_predictions(_read_upcoming_slots(output / "fantasy" / "matchup_stream_planner.csv"), history, model, now)
     forecasts["model_version"] = model["model_version"]
     predictions = json.loads(forecasts.to_json(orient="records"))
     archive_path = archive / f"{now.strftime('%Y%m%dT%H%M%S%fZ')}-{uuid4().hex[:8]}.json"

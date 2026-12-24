@@ -10,6 +10,7 @@ import pandas as pd
 
 from src.build_start_forecast import (
     MODELS,
+    _read_upcoming_slots,
     adaptive_count_bounds,
     chronological_predictions,
     count_bounds,
@@ -381,6 +382,30 @@ class StartForecastTests(unittest.TestCase):
         self.assertEqual(len(upcoming), 1)
         self.assertGreaterEqual(int(upcoming.iloc[0]["lower_k"]), 0)
         self.assertGreaterEqual(int(upcoming.iloc[0]["upper_k"]), int(upcoming.iloc[0]["lower_k"]))
+
+    def test_empty_offseason_matchup_planner_and_empty_slots_return_empty_forecast_schema(self):
+        predictions, history = chronological_predictions(appearances(), BOUNDARIES)
+        model, _ = evaluate_backtest(predictions, BOUNDARIES)
+        now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = Path(directory) / "matchup_stream_planner.csv"
+            csv_path.write_bytes(b"")
+            slots_from_zero_byte = _read_upcoming_slots(csv_path)
+            self.assertTrue(slots_from_zero_byte.empty)
+            self.assertEqual(
+                list(slots_from_zero_byte.columns),
+                ["game_pk", "pitcher_team", "probable_status", "pitcher_id", "game_datetime_utc", "game_date"],
+            )
+            forecasts_from_csv = upcoming_predictions(slots_from_zero_byte, history, model, now)
+            self.assertTrue(forecasts_from_csv.empty)
+            self.assertIn("predicted_k", forecasts_from_csv.columns)
+            self.assertIn("game_datetime_utc", forecasts_from_csv.columns)
+
+        empty_no_cols = pd.DataFrame()
+        forecasts_from_empty = upcoming_predictions(empty_no_cols, history, model, now)
+        self.assertTrue(forecasts_from_empty.empty)
+        self.assertEqual(list(forecasts_from_empty.columns), list(forecasts_from_csv.columns))
 
 
 if __name__ == "__main__":
