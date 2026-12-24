@@ -35,6 +35,7 @@ from sklearn.utils.validation import check_is_fitted
 from src.common import load_config, project_path
 from src.model_stats import (
     EmpiricalBayesRollingTransformer,
+    Float64NumericTransformer,
     apply_calibrator,
     apply_platt_calibrator,
     binary_log_loss,
@@ -486,7 +487,7 @@ def build_gradient_pipeline(
     )
     preprocessing = ColumnTransformer(
         [
-            ("numeric", "passthrough", effective_numeric),
+            ("numeric", Float64NumericTransformer(), effective_numeric),
             ("categorical", categorical, categorical_features),
         ],
         sparse_threshold=0,

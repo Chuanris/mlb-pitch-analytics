@@ -12,6 +12,7 @@ import pandas as pd
 
 from src.artifact_lineage import DEPENDENCIES, PATTERNS, digest
 from src.model_release import FEATURE_FILES, publish_release
+from src.model_stats import Float64NumericTransformer
 from src.train_run_value_model import (
     LOCATION_CATEGORICAL_FEATURES,
     LOCATION_FEATURES,
@@ -25,6 +26,7 @@ from src.train_run_value_model import (
     STUFF_NUMERIC_FEATURES,
     TARGET_COLUMN,
     assert_stuff_feature_contract,
+    build_hgb_regressor_pipeline,
     fit_plus_calibration,
     main as train_run_value_main,
     to_plus_index,
@@ -413,6 +415,51 @@ class RunValueModelTests(unittest.TestCase):
                 str((out_dir / "predictions" / "stuff_location_leaderboard.csv").resolve()),
                 release["files"],
             )
+
+    def test_build_hgb_regressor_pipeline_handles_nullable_int32_pd_na(self):
+        numeric_cols = ["release_speed", "previous_pitch_number"]
+        categorical_cols = ["pitch_type", "batter_stand"]
+        pipeline = build_hgb_regressor_pipeline(
+            numeric_cols,
+            categorical_cols,
+            max_iter=15,
+            min_samples_leaf=5,
+        )
+        preprocess = pipeline.named_steps["preprocess"]
+        numeric_spec = next(
+            transformer
+            for name, transformer, _ in preprocess.transformers
+            if name == "numeric"
+        )
+        self.assertIsInstance(numeric_spec, Float64NumericTransformer)
+
+        rng = np.random.default_rng(29)
+        n = 120
+        prev_pitch = pd.Series(
+            [pd.NA if i % 4 == 0 else (i % 7) + 1 for i in range(n)],
+            dtype=pd.Int32Dtype(),
+        )
+        frame = pd.DataFrame(
+            {
+                "release_speed": rng.normal(93.0, 3.0, size=n),
+                "previous_pitch_number": prev_pitch,
+                "pitch_type": np.where(np.arange(n) % 2 == 0, "FF", "SL"),
+                "batter_stand": np.where(np.arange(n) % 3 == 0, "L", "R"),
+            }
+        )
+        target = -0.01 * (frame["release_speed"] - 93.0) + np.where(
+            frame["previous_pitch_number"].isna(), 0.02, -0.01
+        )
+
+        transformed = preprocess.fit_transform(frame)
+        self.assertEqual(transformed.dtype, np.float64)
+        self.assertEqual(int(np.isnan(transformed[:, 1]).sum()), int(prev_pitch.isna().sum()))
+        self.assertIn("numeric__previous_pitch_number", list(preprocess.get_feature_names_out()))
+
+        pipeline.fit(frame, target)
+        preds = pipeline.predict(frame)
+        self.assertEqual(preds.shape, (n,))
+        self.assertTrue(np.all(np.isfinite(preds)))
 
 
 if __name__ == "__main__":

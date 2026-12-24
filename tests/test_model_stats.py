@@ -15,6 +15,7 @@ from sklearn.pipeline import Pipeline
 
 from src.model_stats import (
     EmpiricalBayesRollingTransformer,
+    Float64NumericTransformer,
     apply_beta_calibrator,
     apply_calibrator,
     apply_isotonic_calibrator,
@@ -510,6 +511,34 @@ class ModelStatsTests(unittest.TestCase):
         prior = eb_reg.priors_["pitcher_whiff_rate_prior_200"]
         self.assertGreater(prior, 0.05)
         self.assertLess(prior, 0.55)
+
+    def test_float64_numeric_transformer_coerces_nullable_dtypes_without_imputation(self):
+        frame = pd.DataFrame(
+            {
+                "prev_num": pd.Series([1, pd.NA, 3], dtype=pd.Int32Dtype()),
+                "swings": pd.Series([10, 20, pd.NA], dtype=pd.Int64Dtype()),
+                "rate": pd.Series([0.25, pd.NA, 0.5], dtype=pd.Float64Dtype()),
+            }
+        )
+        transformer = Float64NumericTransformer()
+        transformed = transformer.fit_transform(frame)
+        self.assertEqual(transformed.dtype, np.float64)
+        self.assertEqual(transformed.shape, (3, 3))
+        np.testing.assert_allclose(
+            transformed,
+            np.array([[1.0, 10.0, 0.25], [np.nan, 20.0, np.nan], [3.0, np.nan, 0.5]]),
+            equal_nan=True,
+        )
+        self.assertEqual(
+            list(transformer.get_feature_names_out()),
+            ["prev_num", "swings", "rate"],
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact = Path(tmpdir) / "float64_transformer.joblib"
+            joblib.dump(transformer, artifact)
+            reloaded = joblib.load(artifact)
+            np.testing.assert_allclose(reloaded.transform(frame), transformed, equal_nan=True)
 
 
 if __name__ == "__main__":

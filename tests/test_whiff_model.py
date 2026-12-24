@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 
+from src.model_stats import Float64NumericTransformer
 from src.train_whiff_model import (
     ALL_NUMERIC_FEATURES,
     CATEGORICAL_FEATURES,
@@ -162,7 +163,7 @@ class WhiffModelTests(unittest.TestCase):
             for name, transformer, _ in preprocess.transformers
             if name == "numeric"
         )
-        self.assertEqual(numeric_spec, "passthrough")
+        self.assertIsInstance(numeric_spec, Float64NumericTransformer)
         self.assertFalse(isinstance(numeric_spec, SimpleImputer))
 
         rng = np.random.default_rng(7)
@@ -184,6 +185,44 @@ class WhiffModelTests(unittest.TestCase):
         expected_nans = int(frame[numeric_cols].isna().sum().sum())
         actual_nans = int(np.isnan(transformed[:, : len(numeric_cols)]).sum())
         self.assertEqual(actual_nans, expected_nans)
+
+        pipeline.fit(frame, target)
+        preds = pipeline.predict_proba(frame)[:, 1]
+        self.assertEqual(preds.shape, (n,))
+        self.assertTrue(np.all(np.isfinite(preds)))
+        self.assertTrue(np.all((preds >= 0.0) & (preds <= 1.0)))
+
+    def test_build_gradient_pipeline_handles_nullable_int32_pd_na(self):
+        numeric_cols = ["release_speed", "previous_pitch_number"]
+        categorical_cols = ["pitch_type", "batter_stand"]
+        pipeline = build_gradient_pipeline(
+            numeric_cols,
+            categorical_cols,
+            max_iter=15,
+            min_samples_leaf=5,
+        )
+
+        rng = np.random.default_rng(19)
+        n = 120
+        prev_pitch = pd.Series(
+            [pd.NA if i % 4 == 0 else (i % 7) + 1 for i in range(n)],
+            dtype=pd.Int32Dtype(),
+        )
+        frame = pd.DataFrame(
+            {
+                "release_speed": rng.normal(93.0, 3.0, size=n),
+                "previous_pitch_number": prev_pitch,
+                "pitch_type": np.where(np.arange(n) % 2 == 0, "FF", "SL"),
+                "batter_stand": np.where(np.arange(n) % 3 == 0, "L", "R"),
+            }
+        )
+        target = ((frame["release_speed"] > 93.0) | frame["previous_pitch_number"].isna()).astype(int)
+
+        preprocess = pipeline.named_steps["preprocess"]
+        transformed = preprocess.fit_transform(frame)
+        self.assertEqual(transformed.dtype, np.float64)
+        self.assertEqual(int(np.isnan(transformed[:, 1]).sum()), int(prev_pitch.isna().sum()))
+        self.assertIn("numeric__previous_pitch_number", list(preprocess.get_feature_names_out()))
 
         pipeline.fit(frame, target)
         preds = pipeline.predict_proba(frame)[:, 1]

@@ -726,6 +726,95 @@ def select_validation_calibrator(
     return manifest, None
 
 
+class Float64NumericTransformer(BaseEstimator, TransformerMixin):
+    """Coerce numeric DataFrame or array inputs to float64 while preserving missing values as np.nan.
+
+    Performs zero imputation. Converts pandas nullable dtypes (e.g., ``Int32``, ``Int64``,
+    ``Float64`` with ``pd.NA``) into dense ``np.float64`` arrays with ``np.nan`` so
+    ``ColumnTransformer`` and downstream ``HistGradientBoosting*`` estimators handle
+    missing values natively without ``ValueError`` from sklearn output validation.
+    """
+
+    def fit(
+        self,
+        X: pd.DataFrame | pd.Series | np.ndarray,
+        y: pd.Series | np.ndarray | None = None,
+    ) -> Float64NumericTransformer:
+        if isinstance(X, pd.DataFrame):
+            self.n_features_in_ = int(X.shape[1])
+            self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        elif isinstance(X, pd.Series):
+            self.n_features_in_ = 1
+            if X.name is not None:
+                self.feature_names_in_ = np.asarray([X.name], dtype=object)
+            elif hasattr(self, "feature_names_in_"):
+                delattr(self, "feature_names_in_")
+        else:
+            arr = np.asarray(X)
+            if arr.ndim == 1:
+                self.n_features_in_ = 1
+            elif arr.ndim == 2:
+                self.n_features_in_ = int(arr.shape[1])
+            else:
+                raise ValueError(f"Expected 1D or 2D input, got shape {arr.shape}")
+            if hasattr(self, "feature_names_in_"):
+                delattr(self, "feature_names_in_")
+        return self
+
+    def transform(self, X: pd.DataFrame | pd.Series | np.ndarray) -> np.ndarray:
+        check_is_fitted(self, ["n_features_in_"])
+        if isinstance(X, pd.DataFrame):
+            n_rows, n_cols = X.shape
+            if n_cols == 0:
+                return np.empty((n_rows, 0), dtype=np.float64)
+            out = np.empty((n_rows, n_cols), dtype=np.float64)
+            for idx in range(n_cols):
+                out[:, idx] = pd.to_numeric(X.iloc[:, idx], errors="coerce").to_numpy(
+                    dtype=np.float64,
+                    na_value=np.nan,
+                )
+            return out
+        if isinstance(X, pd.Series):
+            return (
+                pd.to_numeric(X, errors="coerce")
+                .to_numpy(dtype=np.float64, na_value=np.nan)
+                .reshape(-1, 1)
+            )
+        arr = np.asarray(X)
+        if arr.ndim == 1:
+            arr = arr.reshape(-1, 1)
+        elif arr.ndim != 2:
+            raise ValueError(f"Expected 1D or 2D input, got shape {arr.shape}")
+        n_rows, n_cols = arr.shape
+        if n_cols == 0:
+            return np.empty((n_rows, 0), dtype=np.float64)
+        if np.issubdtype(arr.dtype, np.number) and not np.issubdtype(arr.dtype, np.bool_):
+            return arr.astype(np.float64, copy=False)
+        out = np.empty((n_rows, n_cols), dtype=np.float64)
+        for idx in range(n_cols):
+            out[:, idx] = pd.to_numeric(pd.Series(arr[:, idx]), errors="coerce").to_numpy(
+                dtype=np.float64,
+                na_value=np.nan,
+            )
+        return out
+
+    def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
+        check_is_fitted(self, ["n_features_in_"])
+        feature_names_in = getattr(self, "feature_names_in_", None)
+        if input_features is not None:
+            names = np.asarray(input_features, dtype=object)
+            if feature_names_in is not None and not np.array_equal(feature_names_in, names):
+                raise ValueError("input_features is not equal to feature_names_in_")
+            if len(names) != self.n_features_in_:
+                raise ValueError(
+                    f"input_features should have length {self.n_features_in_}, got {len(names)}"
+                )
+            return names.copy()
+        if feature_names_in is not None:
+            return feature_names_in.copy()
+        return np.asarray([f"x{i}" for i in range(self.n_features_in_)], dtype=object)
+
+
 class EmpiricalBayesRollingTransformer(BaseEstimator, TransformerMixin):
     """Leakage-free Empirical Bayes shrinkage for rolling (rate, count) feature pairs.
 

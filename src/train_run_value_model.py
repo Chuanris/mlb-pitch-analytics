@@ -23,7 +23,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OrdinalEncoder
 
 from src.common import load_config, project_path
-from src.model_stats import cluster_bootstrap_metric_diff
+from src.model_stats import Float64NumericTransformer, cluster_bootstrap_metric_diff
 from src.train_whiff_model import (
     FORBIDDEN_LEAKAGE_COLUMNS,
     IDENTIFIER_COLUMNS,
@@ -229,7 +229,7 @@ def build_hgb_regressor_pipeline(
     )
     preprocessing = ColumnTransformer(
         [
-            ("numeric", "passthrough", list(numeric_features)),
+            ("numeric", Float64NumericTransformer(), list(numeric_features)),
             ("categorical", categorical, list(categorical_features)),
         ],
         sparse_threshold=0,
