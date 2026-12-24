@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -25,6 +26,12 @@ from src.build_matchup_stream_planner import normalize_team, schedule_url
 COUNTS = {'pa': 'plateAppearances', 'ab': 'atBats', 'h': 'hits', 'r': 'runs',
           'hr': 'homeRuns', 'rbi': 'rbi', 'sb': 'stolenBases', 'cs': 'caughtStealing',
           'bb': 'baseOnBalls', 'k': 'strikeOuts', 'games': 'gamesPlayed'}
+PACE_CATEGORIES = ('r', 'hr', 'rbi', 'sb', 'h', 'ab')
+BINOMIAL_CATEGORIES = frozenset({'h', 'ab'})
+EB_CANDIDATE_WEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)
+EB_MIN_EXPOSURE = 20
+MIN_PRIOR_N = 10.0
+MAX_PRIOR_N = 1500.0
 SWINGS = {'swinging_strike', 'swinging_strike_blocked', 'foul', 'foul_tip',
           'hit_into_play', 'hit_into_play_no_out', 'hit_into_play_score',
           'foul_bunt', 'missed_bunt', 'bunt_foul_tip'}
@@ -156,23 +163,145 @@ def contact_metrics(raw):
 def league_rates(stats):
     totals = {key: sum(row[key] for row in stats.values()) for key in COUNTS}
     return {key: ratio(totals[key], totals['ab' if key == 'h' else 'pa']) or 0
-            for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab')}
+            for key in PACE_CATEGORIES}
 
 
-def pace_rates(season, recent, league):
-    """No overlapping prior: season minus last 30d, shrunk by 200 league PA/AB.
+def fit_empirical_bayes_priors(season_stats: dict, recent_stats: dict, league: dict) -> dict[str, dict]:
+    """Fit per-category Method-of-Moments Empirical Bayes shrinkage priors.
 
-    Recent evidence then gets a 100 PA/AB player prior. Constants are explicit
-    smoothing heuristics, not claimed stabilization points or fitted parameters.
+    Uses Beta-Binomial MoM for bounded proportions (``h`` over ``ab``, ``ab``
+    over ``pa``) and Gamma-Poisson MoM for rate counts (``r``, ``hr``, ``rbi``,
+    ``sb`` over ``pa``). Underdispersion (observed weighted variance <= expected
+    sampling variance) and degenerate/zero-exposure cohorts are safely clamped
+    to finite bounds ``[MIN_PRIOR_N, MAX_PRIOR_N]``.
+    """
+    priors: dict[str, dict] = {}
+    recent_players = len(recent_stats) if recent_stats else 0
+    for key in PACE_CATEGORIES:
+        denom = 'ab' if key == 'h' else 'pa'
+        model_family = 'beta_binomial' if key in BINOMIAL_CATEGORIES else 'gamma_poisson'
+        positive = [
+            (float(row.get(key, 0)), float(row.get(denom, 0)))
+            for row in season_stats.values()
+            if row.get(denom, 0) > 0
+        ]
+        qualified = [(y, n) for y, n in positive if n >= EB_MIN_EXPOSURE]
+        sample = qualified if len(qualified) >= 2 else positive
+        m = len(sample)
+        if m < 2:
+            mean_rate = float(league.get(key, 0.0) or 0.0)
+            priors[key] = {
+                'prior_n': float(MAX_PRIOR_N),
+                'recent_weight': 0.0,
+                'adopted_eb': True,
+                'between_player_var': 0.0,
+                'observed_var': 0.0,
+                'sampling_var': 0.0,
+                'mean_rate': mean_rate,
+                'model_family': model_family,
+                'sample_players': int(m),
+                'recent_players': int(recent_players),
+            }
+            continue
+
+        total_n = sum(n for _, n in sample)
+        total_y = sum(y for y, _ in sample)
+        mu = total_y / total_n
+        weights = [n / total_n for _, n in sample]
+        sum_w2 = sum(w * w for w in weights)
+        obs_s2 = sum(w * ((y / n) - mu) ** 2 for (y, n), w in zip(sample, weights))
+        inv_n_factor = (m - 1.0) / total_n
+        weight_factor = 1.0 - sum_w2
+
+        if model_family == 'beta_binomial':
+            expected_sampling = mu * (1.0 - mu) * inv_n_factor
+            denom_factor = weight_factor - inv_n_factor
+            degenerate = mu <= 0.0 or mu >= 1.0 or denom_factor <= 0.0
+        else:
+            expected_sampling = mu * inv_n_factor
+            denom_factor = weight_factor
+            degenerate = mu <= 0.0 or denom_factor <= 0.0
+
+        if degenerate:
+            tau2 = 0.0
+            prior_n = MAX_PRIOR_N
+        else:
+            raw_tau2 = (obs_s2 - expected_sampling) / denom_factor
+            if not math.isfinite(raw_tau2) or raw_tau2 <= 0.0:
+                tau2 = 0.0
+                prior_n = MAX_PRIOR_N
+            else:
+                tau2 = raw_tau2
+                raw_prior_n = (
+                    (mu * (1.0 - mu)) / tau2 - 1.0
+                    if model_family == 'beta_binomial'
+                    else mu / tau2
+                )
+                if not math.isfinite(raw_prior_n):
+                    prior_n = MAX_PRIOR_N
+                else:
+                    prior_n = min(MAX_PRIOR_N, max(MIN_PRIOR_N, raw_prior_n))
+
+        observed_var = obs_s2 / weight_factor if weight_factor > 0.0 else 0.0
+        sampling_var = expected_sampling / weight_factor if weight_factor > 0.0 else 0.0
+        priors[key] = {
+            'prior_n': float(prior_n),
+            'recent_weight': 0.0,
+            'adopted_eb': True,
+            'between_player_var': float(tau2),
+            'observed_var': float(observed_var),
+            'sampling_var': float(sampling_var),
+            'mean_rate': float(mu),
+            'model_family': model_family,
+            'sample_players': int(m),
+            'recent_players': int(recent_players),
+        }
+    return priors
+
+
+def _category_pace_rate(season, recent, league, key, prior_cfg=None):
+    denom = 'ab' if key == 'h' else 'pa'
+    old_n, old_y = season[denom] - recent[denom], season[key] - recent[key]
+    if old_n < 0 or old_y < 0:
+        raise ValueError('Official season and recent windows do not reconcile')
+    if prior_cfg is None:
+        prior = (old_y + 200 * league[key]) / (old_n + 200)
+        return (recent[key] + 100 * prior) / (recent[denom] + 100)
+    if not prior_cfg.get('adopted_eb', True):
+        season_rate = ratio(season[key], season[denom])
+        return float(league[key]) if season_rate is None else season_rate
+    prior_n = float(prior_cfg['prior_n'])
+    if not math.isfinite(prior_n) or prior_n <= 0.0:
+        prior_n = MAX_PRIOR_N
+    recent_weight = min(1.0, max(0.0, float(prior_cfg.get('recent_weight', 0.0))))
+    league_rate = float(league[key])
+    eb_season = (season[key] + prior_n * league_rate) / (season[denom] + prior_n)
+    if recent_weight <= 0.0:
+        return eb_season
+    prior_pre = (old_y + prior_n * league_rate) / (old_n + prior_n)
+    eb_recent = (recent[key] + prior_n * prior_pre) / (recent[denom] + prior_n)
+    return (1.0 - recent_weight) * eb_season + recent_weight * eb_recent
+
+
+def pace_rates(season, recent, league, priors=None):
+    """No overlapping prior: season minus last 30d, shrunk toward league rate.
+
+    When ``priors`` is ``None`` (legacy 3-arg call), applies the original
+    (200 league PA/AB, 100 player PA/AB) smoothing constants for backward
+    compatibility. When ``priors`` is supplied, applies each category's
+    Method-of-Moments ``prior_n``, validated ``recent_weight``, and
+    ``adopted_eb`` flag (falling back to naive season rate when not adopted).
     """
     rates = {}
-    for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
-        denom = 'ab' if key == 'h' else 'pa'
-        old_n, old_y = season[denom] - recent[denom], season[key] - recent[key]
-        if old_n < 0 or old_y < 0:
-            raise ValueError('Official season and recent windows do not reconcile')
-        prior = (old_y + 200 * league[key]) / (old_n + 200)
-        rates[key] = (recent[key] + 100 * prior) / (recent[denom] + 100)
+    for key in PACE_CATEGORIES:
+        if priors is None:
+            prior_cfg = None
+        else:
+            prior_cfg = priors.get(
+                key,
+                {'adopted_eb': False, 'prior_n': MAX_PRIOR_N, 'recent_weight': 0.0},
+            )
+        rates[key] = _category_pace_rate(season, recent, league, key, prior_cfg=prior_cfg)
     return rates
 
 
@@ -226,20 +355,37 @@ def usage_catalog(raw, cutoff):
     return result, defaults
 
 
-def validate_rates(cache, cutoff):
-    """Chronological rate diagnostic conditional on observed next-week PA/AB.
+def select_hitter_eb_weights_chronologically(
+    cache,
+    cutoff,
+    validation_offsets=(63, 49),
+) -> dict[str, dict]:
+    """Select per-category EB recent-30d blend weights on earlier chronological windows.
 
-    Does NOT validate future playing time, waiver availability or lineup choices.
-    Candidate membership uses only prior PA, never future statistics or rosters.
+    Fits ``fit_empirical_bayes_priors`` strictly from pre-window history at each
+    validation origin (default ``(63, 49)``, strictly preceding the held-out
+    evaluation origins ``(35, 21, 7)``). Adopts EB for category ``k`` only when
+    the best candidate ``recent_weight`` in ``{0.0, 0.25, 0.5, 0.75, 1.0}``
+    strictly improves validation MAE over the naive season rate; otherwise falls
+    back cleanly to naive season rate (``adopted_eb=False, recent_weight=0.0``).
     """
-    errors = {key: [[], []] for key in ('r', 'hr', 'rbi', 'sb', 'h')}
+    season_errors = {key: [] for key in PACE_CATEGORIES}
+    eb_errors = {key: {w: [] for w in EB_CANDIDATE_WEIGHTS} for key in PACE_CATEGORIES}
+    prior_ns = {key: [] for key in PACE_CATEGORIES}
+    between_vars = {key: [] for key in PACE_CATEGORIES}
     windows = []
-    for offset in (35, 21, 7):
+
+    for offset in validation_offsets:
         train_end = cutoff - timedelta(days=offset)
         season = official_stats(cache.get(stats_url(date(cutoff.year, 1, 1), train_end)))
         recent = official_stats(cache.get(stats_url(train_end - timedelta(days=29), train_end)))
         future = official_stats(cache.get(stats_url(train_end + timedelta(days=1), train_end + timedelta(days=7))))
         league = league_rates(season)
+        window_priors = fit_empirical_bayes_priors(season, recent, league)
+        for key in PACE_CATEGORIES:
+            prior_ns[key].append(window_priors[key]['prior_n'])
+            between_vars[key].append(window_priors[key]['between_player_var'])
+
         for pid, history in season.items():
             short = recent.get(pid)
             if history['pa'] < 100 or not short or short['pa'] < 30:
@@ -247,18 +393,133 @@ def validate_rates(cache, cutoff):
             actual = future.get(pid, {key: 0 for key in COUNTS})
             if not actual['pa']:
                 continue
-            rates = pace_rates(history, short, league)
+            for key in PACE_CATEGORIES:
+                denom = 'ab' if key == 'h' else 'pa'
+                simple = ratio(history[key], history[denom]) or 0.0
+                season_errors[key].append(abs(simple * actual[denom] - actual[key]))
+                base_prior = window_priors[key]
+                for weight in EB_CANDIDATE_WEIGHTS:
+                    pred_rate = _category_pace_rate(
+                        history,
+                        short,
+                        league,
+                        key,
+                        prior_cfg={**base_prior, 'recent_weight': weight, 'adopted_eb': True},
+                    )
+                    eb_errors[key][weight].append(abs(pred_rate * actual[denom] - actual[key]))
+        windows.append(f'{train_end + timedelta(days=1)}–{train_end + timedelta(days=7)}')
+
+    windows_str = '; '.join(windows)
+    selected: dict[str, dict] = {}
+    for key in PACE_CATEGORIES:
+        model_family = 'beta_binomial' if key in BINOMIAL_CATEGORIES else 'gamma_poisson'
+        val_n = len(season_errors[key])
+        val_season_mae = ratio(sum(season_errors[key]), val_n)
+        candidate_maes = {
+            str(weight): ratio(sum(eb_errors[key][weight]), len(eb_errors[key][weight]))
+            for weight in EB_CANDIDATE_WEIGHTS
+        }
+        mean_prior_n = ratio(sum(prior_ns[key]), len(prior_ns[key]))
+        mean_between_var = ratio(sum(between_vars[key]), len(between_vars[key]))
+        if val_season_mae is not None and val_n > 0:
+            best_weight = min(
+                EB_CANDIDATE_WEIGHTS,
+                key=lambda w: candidate_maes[str(w)],
+            )
+            best_eb_mae = candidate_maes[str(best_weight)]
+            if best_eb_mae is not None and best_eb_mae < val_season_mae - 1e-12:
+                adopted_eb = True
+                chosen_weight = float(best_weight)
+            else:
+                adopted_eb = False
+                chosen_weight = 0.0
+        else:
+            best_eb_mae = None
+            adopted_eb = False
+            chosen_weight = 0.0
+
+        selected[key] = {
+            'prior_n': float(MAX_PRIOR_N if mean_prior_n is None else mean_prior_n),
+            'recent_weight': chosen_weight,
+            'adopted_eb': adopted_eb,
+            'between_player_var': float(0.0 if mean_between_var is None else mean_between_var),
+            'model_family': model_family,
+            'validation_season_mae': val_season_mae,
+            'validation_eb_mae': best_eb_mae,
+            'validation_candidate_maes': candidate_maes,
+            'validation_player_weeks': int(val_n),
+            'validation_windows': windows_str,
+        }
+    return selected
+
+
+def validate_rates(cache, cutoff, eb_config=None):
+    """Chronological rate diagnostic conditional on observed next-week PA/AB.
+
+    Does NOT validate future playing time, waiver availability or lineup choices.
+    Candidate membership uses only prior PA, never future statistics or rosters.
+    EB blend weights and adoption flags come strictly from earlier validation
+    windows (``select_hitter_eb_weights_chronologically``), never from held-out
+    evaluation windows ``(35, 21, 7)``.
+    """
+    if eb_config is None:
+        eb_config = select_hitter_eb_weights_chronologically(cache, cutoff)
+
+    eval_keys = ('r', 'hr', 'rbi', 'sb', 'h')
+    errors = {key: [[], []] for key in eval_keys}
+    window_prior_ns = {key: [] for key in eval_keys}
+    windows = []
+    for offset in (35, 21, 7):
+        train_end = cutoff - timedelta(days=offset)
+        season = official_stats(cache.get(stats_url(date(cutoff.year, 1, 1), train_end)))
+        recent = official_stats(cache.get(stats_url(train_end - timedelta(days=29), train_end)))
+        future = official_stats(cache.get(stats_url(train_end + timedelta(days=1), train_end + timedelta(days=7))))
+        league = league_rates(season)
+        window_priors = fit_empirical_bayes_priors(season, recent, league)
+        effective_priors = {}
+        for key in PACE_CATEGORIES:
+            selected = eb_config.get(key, {})
+            effective_priors[key] = {
+                **window_priors[key],
+                'recent_weight': float(selected.get('recent_weight', 0.0)),
+                'adopted_eb': bool(selected.get('adopted_eb', False)),
+            }
+        for key in eval_keys:
+            window_prior_ns[key].append(window_priors[key]['prior_n'])
+
+        for pid, history in season.items():
+            short = recent.get(pid)
+            if history['pa'] < 100 or not short or short['pa'] < 30:
+                continue
+            actual = future.get(pid, {key: 0 for key in COUNTS})
+            if not actual['pa']:
+                continue
+            rates = pace_rates(history, short, league, priors=effective_priors)
             for key in errors:
                 denom = 'ab' if key == 'h' else 'pa'
                 simple = ratio(history[key], history[denom]) or 0
                 errors[key][0].append(abs(rates[key] * actual[denom] - actual[key]))
                 errors[key][1].append(abs(simple * actual[denom] - actual[key]))
         windows.append(f'{train_end + timedelta(days=1)}–{train_end + timedelta(days=7)}')
-    return [dict(metric=key.upper(), player_weeks=len(values[0]),
-                 smoothed_mae=ratio(sum(values[0]), len(values[0])),
-                 season_mae=ratio(sum(values[1]), len(values[1])), windows='; '.join(windows),
-                 scope='Conditional on observed future PA/AB; not a playing-time or roster backtest')
-            for key, values in errors.items()]
+    return [
+        dict(
+            metric=key.upper(),
+            player_weeks=len(values[0]),
+            smoothed_mae=ratio(sum(values[0]), len(values[0])),
+            season_mae=ratio(sum(values[1]), len(values[1])),
+            prior_n=(
+                ratio(sum(window_prior_ns[key]), len(window_prior_ns[key]))
+                if window_prior_ns[key]
+                else float(eb_config.get(key, {}).get('prior_n', MAX_PRIOR_N))
+            ),
+            recent_weight=float(eb_config.get(key, {}).get('recent_weight', 0.0)),
+            adopted_eb=bool(eb_config.get(key, {}).get('adopted_eb', False)),
+            validation_windows=str(eb_config.get(key, {}).get('validation_windows', '')),
+            windows='; '.join(windows),
+            scope='Conditional on observed future PA/AB; not a playing-time or roster backtest',
+        )
+        for key, values in errors.items()
+    ]
 
 
 def main():
@@ -300,6 +561,34 @@ def main():
         start, end = specs[label]
         skill[label] = contact_metrics(raw[raw.game_date.between(pd.Timestamp(start), pd.Timestamp(end))])
     league = league_rates(stats['season'])
+    current_priors = fit_empirical_bayes_priors(stats['season'], stats['30'], league)
+    val_source_start = len(cache.sources)
+    if args.evaluate or not args.offline:
+        eb_selection = select_hitter_eb_weights_chronologically(cache, cutoff)
+    else:
+        try:
+            eb_selection = select_hitter_eb_weights_chronologically(cache, cutoff)
+        except FileNotFoundError:
+            eb_selection = None
+    val_sources = cache.sources[val_source_start:]
+    validation_windows = ''
+    eb_priors = {}
+    for key in PACE_CATEGORIES:
+        entry = dict(current_priors[key])
+        if eb_selection and key in eb_selection:
+            sel = eb_selection[key]
+            entry.update(
+                recent_weight=float(sel['recent_weight']),
+                adopted_eb=bool(sel['adopted_eb']),
+                validation_season_mae=sel.get('validation_season_mae'),
+                validation_eb_mae=sel.get('validation_eb_mae'),
+                validation_windows=str(sel.get('validation_windows', '')),
+            )
+            if not validation_windows and sel.get('validation_windows'):
+                validation_windows = str(sel['validation_windows'])
+        else:
+            entry['validation_windows'] = ''
+        eb_priors[key] = entry
     # Precompute team/player usage once per active current team, not on each UI render.
     latest = raw.sort_values('game_date').groupby('batter_id').tail(1).set_index('batter_id')
     rows = []
@@ -322,9 +611,9 @@ def main():
             row[f'bb_rate_{label}'] = ratio(s['bb'], s['pa'])
         for label, values in skill.items():
             row.update({f'{key}_{label}': value for key, value in values.get(pid, {}).items()})
-        row.update({f'pace_{key}': value for key, value in pace_rates(season, recent, league).items()})
+        row.update({f'pace_{key}': value for key, value in pace_rates(season, recent, league, priors=eb_priors).items()})
         row.update({f'season_rate_{key}': ratio(season[key], season['ab' if key == 'h' else 'pa'])
-                    for key in ('r','hr','rbi','sb','h','ab')})
+                    for key in PACE_CATEGORIES})
         row.update({**{f'{metric}_{label}': 0 for label in ('14','7','prev7')
                       for metric in ('team_games','pa_per_team_game','games_3pa')},
                     **usage_defaults.get(team, {}), **usage.get((pid, team), {})})
@@ -337,11 +626,12 @@ def main():
     evaluation_file = out / 'evaluation.json'
     if args.evaluate:
         source_start = len(cache.sources)
-        evaluation = validate_rates(cache, cutoff)
+        evaluation = validate_rates(cache, cutoff, eb_config=eb_selection)
         evaluation_file.write_text(json.dumps(evaluation, indent=2), encoding='utf-8')
         (out / 'evaluation_manifest.json').write_text(json.dumps({
             'data_through': str(cutoff), 'generated_at_utc': datetime.now(timezone.utc).isoformat(),
-            'method': 'conditional-rate-v1', 'sources': cache.sources[source_start:],
+            'method': 'conditional-rate-eb-v2', 'validation_windows': validation_windows,
+            'sources': val_sources + cache.sources[source_start:],
             'scope': 'Observed future PA/AB isolate rate quality; no playing-time validation.'
         }, indent=2), encoding='utf-8')
     elif not evaluation_file.exists():
@@ -355,7 +645,15 @@ def main():
         roster_fetched_at_utc=min(s['fetched_at_utc'] for s in cache.sources if '/roster?' in s['url']),
         schedule_start=str(starts), schedule_end=str(starts + timedelta(days=6)),
         offline=args.offline, sources=sorted(cache.sources, key=lambda s: s['url']),
-        rate_method='Default: season count / PA (H uses AB). Optional: recent 30d + 100 PA/AB prior; prior = pre-window season + 200 league PA/AB',
+        rate_method=(
+            'Default: season count / PA (H uses AB). '
+            'Optional: validation-gated Method-of-Moments Empirical Bayes '
+            '(Beta-Binomial for H/AB, Gamma-Poisson for R/HR/RBI/SB) '
+            'with chronologically selected recent-30d blend weight; '
+            'falls back cleanly to naive season rate when EB fails validation.'
+        ),
+        empirical_bayes_priors=eb_priors,
+        validation_windows=validation_windows,
         coverage=dict(players=len(rows), eligible=sum(r['eligible'] for r in rows), active=sum(r['active_mlb'] for r in rows)),
         caveats=['MLB active roster is not confirmed batting lineup or fantasy ownership.',
                  'Current primary position is not platform eligibility.',

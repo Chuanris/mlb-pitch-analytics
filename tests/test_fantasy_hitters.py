@@ -1,9 +1,23 @@
+import math
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
+import numpy as np
 import pandas as pd
 
-from src.build_fantasy_hitters import (COUNTS, official_stats, pace_rates, terminal_rows,
-    contact_metrics, upcoming_games, usage_catalog)
+from src.build_fantasy_hitters import (
+    COUNTS,
+    contact_metrics,
+    fit_empirical_bayes_priors,
+    league_rates,
+    official_stats,
+    pace_rates,
+    select_hitter_eb_weights_chronologically,
+    terminal_rows,
+    upcoming_games,
+    usage_catalog,
+    validate_rates,
+)
 
 
 def pitch(**kwargs):
@@ -11,6 +25,26 @@ def pitch(**kwargs):
         batter_id=10,batter_team='NYY',home_team='NYY',away_team='BOS',p_throws='R',
         events='single',description='hit_into_play',zone=5,launch_speed=100,
         launch_speed_angle=6,xba=.6,xwoba=.8,**kwargs)
+
+
+def make_player_row(pid, pa=300, ab=260, h=65, r=36, hr=9, rbi=36, sb=4, cs=1, bb=30, k=60, games=75):
+    return {
+        'pa': int(pa), 'ab': int(ab), 'h': int(h), 'r': int(r), 'hr': int(hr),
+        'rbi': int(rbi), 'sb': int(sb), 'cs': int(cs), 'bb': int(bb), 'k': int(k),
+        'games': int(games), 'batter_id': int(pid), 'batter_name': f'Player {pid}', 'position': 'OF',
+    }
+
+
+def make_stats_payload(rows_by_pid):
+    splits = []
+    for pid, row in rows_by_pid.items():
+        stat = {api_key: int(row[short_key]) for short_key, api_key in COUNTS.items()}
+        splits.append({
+            'player': {'id': int(pid), 'fullName': row.get('batter_name', f'Player {pid}')},
+            'position': {'abbreviation': row.get('position', 'OF')},
+            'stat': stat,
+        })
+    return {'stats': [{'totalSplits': len(splits), 'splits': splits}]}
 
 
 class HitterMetricsTests(unittest.TestCase):
@@ -74,5 +108,181 @@ class HitterMetricsTests(unittest.TestCase):
         self.assertEqual(usage[(10,'NYY')]['pa_per_team_game_14'],.5)
         self.assertEqual(defaults['NYY']['team_games_14'],2)
 
+    def test_mom_empirical_bayes_recovers_larger_prior_for_noisier_rare_events(self):
+        rng = np.random.default_rng(42)
+        n_players = 250
+        pa = 400
+        ab = 360
+
+        # Tight between-player variance (high prior_n) vs wide between-player variance (low prior_n).
+        tight_season = {}
+        wide_season = {}
+        for pid in range(1, n_players + 1):
+            # Beta-Binomial for H/AB (mu = 0.25): M0 = 500 (tight) vs M0 = 60 (wide)
+            p_h_tight = rng.beta(0.25 * 500, 0.75 * 500)
+            p_h_wide = rng.beta(0.25 * 60, 0.75 * 60)
+            # Gamma-Poisson for HR/PA (mu = 0.03): beta = 450 (tight) vs beta = 60 (wide)
+            lam_hr_tight = rng.gamma(0.03 * 450, 1.0 / 450)
+            lam_hr_wide = rng.gamma(0.03 * 60, 1.0 / 60)
+            # Gamma-Poisson for SB/PA (rare & tight: beta = 600) vs R/PA (higher spread: beta = 100)
+            lam_sb_tight = rng.gamma(0.015 * 600, 1.0 / 600)
+            lam_r_wide = rng.gamma(0.12 * 100, 1.0 / 100)
+
+            tight_season[pid] = make_player_row(
+                pid, pa=pa, ab=ab,
+                h=int(rng.binomial(ab, p_h_tight)),
+                hr=int(rng.poisson(pa * lam_hr_tight)),
+                sb=int(rng.poisson(pa * lam_sb_tight)),
+                r=int(rng.poisson(pa * lam_r_wide)),
+                rbi=int(rng.poisson(pa * 0.12)),
+            )
+            wide_season[pid] = make_player_row(
+                pid, pa=pa, ab=ab,
+                h=int(rng.binomial(ab, p_h_wide)),
+                hr=int(rng.poisson(pa * lam_hr_wide)),
+                sb=int(rng.poisson(pa * rng.gamma(0.015 * 50, 1.0 / 50))),
+                r=int(rng.poisson(pa * lam_r_wide)),
+                rbi=int(rng.poisson(pa * rng.gamma(0.12 * 60, 1.0 / 60))),
+            )
+
+        tight_priors = fit_empirical_bayes_priors(tight_season, {}, league_rates(tight_season))
+        wide_priors = fit_empirical_bayes_priors(wide_season, {}, league_rates(wide_season))
+
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertIn(key, tight_priors)
+            self.assertTrue(math.isfinite(tight_priors[key]['prior_n']))
+            self.assertGreater(tight_priors[key]['prior_n'], 0.0)
+            self.assertTrue(math.isfinite(wide_priors[key]['prior_n']))
+            self.assertGreater(wide_priors[key]['prior_n'], 0.0)
+
+        # Smaller between-player variance produces larger shrinkage prior_n.
+        self.assertGreater(tight_priors['h']['prior_n'], wide_priors['h']['prior_n'])
+        self.assertGreater(tight_priors['hr']['prior_n'], wide_priors['hr']['prior_n'])
+        self.assertGreater(tight_priors['sb']['prior_n'], wide_priors['sb']['prior_n'])
+        # Within the tight dataset, rare homogeneous SB needs stronger prior than spread-out R.
+        self.assertGreater(tight_priors['sb']['prior_n'], tight_priors['r']['prior_n'])
+
+    def test_mom_empirical_bayes_handles_underdispersion_and_zero_exposure(self):
+        # Case 1: Underdispersed (identical rates across players -> obs var == 0 < sampling var)
+        # mixed with zero-PA / zero-AB players.
+        underdispersed = {
+            pid: make_player_row(pid, pa=100, ab=80, h=20, r=12, hr=3, rbi=12, sb=2)
+            for pid in range(1, 25)
+        }
+        underdispersed[99] = make_player_row(99, pa=0, ab=0, h=0, r=0, hr=0, rbi=0, sb=0)
+        underdispersed[100] = make_player_row(100, pa=5, ab=0, h=0, r=0, hr=0, rbi=0, sb=0)
+
+        priors = fit_empirical_bayes_priors(underdispersed, {}, league_rates(underdispersed))
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            p = priors[key]
+            self.assertTrue(math.isfinite(p['prior_n']), f'{key} prior_n not finite: {p}')
+            self.assertGreater(p['prior_n'], 0.0)
+            self.assertLessEqual(p['prior_n'], 1500.0)
+            self.assertEqual(p['between_player_var'], 0.0)
+
+        # Case 2: All players have zero exposure (or single-PA binomial denominator edge case).
+        all_zero = {
+            1: make_player_row(1, pa=0, ab=0, h=0, r=0, hr=0, rbi=0, sb=0),
+            2: make_player_row(2, pa=0, ab=0, h=0, r=0, hr=0, rbi=0, sb=0),
+        }
+        zero_priors = fit_empirical_bayes_priors(all_zero, {}, league_rates(all_zero))
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertTrue(math.isfinite(zero_priors[key]['prior_n']))
+            self.assertGreater(zero_priors[key]['prior_n'], 0.0)
+
+        one_pa = {
+            1: make_player_row(1, pa=1, ab=1, h=1, r=1, hr=0, rbi=0, sb=0),
+            2: make_player_row(2, pa=1, ab=1, h=0, r=0, hr=0, rbi=0, sb=0),
+        }
+        one_pa_priors = fit_empirical_bayes_priors(one_pa, {}, league_rates(one_pa))
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertTrue(math.isfinite(one_pa_priors[key]['prior_n']))
+            self.assertGreater(one_pa_priors[key]['prior_n'], 0.0)
+
+    def test_validation_gate_falls_back_to_season_rate_when_recent_noise_hurts(self):
+        cutoff = date(2026, 9, 22)
+        heldout_earliest_future_start = cutoff - timedelta(days=35) + timedelta(days=1)
+
+        class FakeCache:
+            def __init__(self):
+                self.requested_ranges = []
+
+            def get(self, url):
+                qs = parse_qs(urlparse(url).query)
+                start = date.fromisoformat(qs['startDate'][0])
+                end = date.fromisoformat(qs['endDate'][0])
+                self.requested_ranges.append((start, end))
+                span_days = (end - start).days + 1
+                rows = {}
+                # 40 synthetic players:
+                # - SB: true bimodal skill (0.10 vs 0.00) where season rate is exact and recent 30d
+                #   is pure inverted noise -> shrinkage/recency hurts MAE, so gate must reject EB.
+                # - HR: homogeneous true rate 0.04 with noisy season/recent observations -> EB
+                #   shrinkage toward league mean strictly improves MAE, so gate must adopt EB.
+                for pid in range(1, 41):
+                    is_fast = pid <= 20
+                    is_lucky = pid % 2 == 0
+                    if span_days > 40:
+                        # Season window: 200 PA, 180 AB
+                        sb_val = 20 if is_fast else 0
+                        hr_val = 14 if is_lucky else 2  # noisy around 8 (0.04)
+                        rows[pid] = make_player_row(
+                            pid, pa=200, ab=180, h=45, r=24, hr=hr_val, rbi=24, sb=sb_val
+                        )
+                    elif span_days >= 25:
+                        # Recent 30d window: 50 PA, 45 AB
+                        # Inverted SB noise (within season totals): fast gets 0 recent SB, slow gets 0
+                        sb_rec = 0
+                        hr_rec = 1 if is_lucky else 1
+                        rows[pid] = make_player_row(
+                            pid, pa=50, ab=45, h=11, r=6, hr=hr_rec, rbi=6, sb=sb_rec
+                        )
+                    else:
+                        # Future 7d window: 25 PA, 22 AB
+                        # SB matches true season rate exactly (2.5 -> 3 vs 0); HR matches league mean 0.04 (1 HR)
+                        sb_fut = 3 if is_fast else 0
+                        rows[pid] = make_player_row(
+                            pid, pa=25, ab=22, h=6, r=3, hr=1, rbi=3, sb=sb_fut
+                        )
+                return make_stats_payload(rows)
+
+        cache = FakeCache()
+        eb_config = select_hitter_eb_weights_chronologically(cache, cutoff, validation_offsets=(63, 49))
+
+        # 1. Validation selection must NEVER touch held-out windows (35, 21, 7).
+        self.assertTrue(len(cache.requested_ranges) > 0)
+        for _start, end in cache.requested_ranges:
+            self.assertLess(end, heldout_earliest_future_start)
+
+        # 2. SB must fail validation gate and fall back to naive season rate.
+        self.assertFalse(eb_config['sb']['adopted_eb'])
+        self.assertEqual(eb_config['sb']['recent_weight'], 0.0)
+
+        # 3. HR must pass validation gate and adopt EB.
+        self.assertTrue(eb_config['hr']['adopted_eb'])
+
+        # 4. pace_rates falls back cleanly to naive season rate when adopted_eb is False.
+        sample_season = make_player_row(1, pa=200, ab=180, h=45, r=24, hr=14, rbi=24, sb=20)
+        sample_recent = make_player_row(1, pa=50, ab=45, h=11, r=6, hr=1, rbi=6, sb=0)
+        sample_league = {'r': 0.12, 'hr': 0.04, 'rbi': 0.12, 'sb': 0.05, 'h': 0.25, 'ab': 0.9}
+        rates = pace_rates(sample_season, sample_recent, sample_league, priors=eb_config)
+        self.assertAlmostEqual(rates['sb'], 20 / 200)
+        self.assertLess(rates['hr'], 14 / 200)  # shrunk toward league 0.04
+
+        # 5. validate_rates preserves dashboard schema and reports EB gate metadata.
+        evaluation = validate_rates(cache, cutoff, eb_config=eb_config)
+        by_metric = {row['metric']: row for row in evaluation}
+        for metric in ('R', 'HR', 'RBI', 'SB', 'H'):
+            row = by_metric[metric]
+            for col in ('metric', 'player_weeks', 'smoothed_mae', 'season_mae', 'windows', 'scope',
+                        'prior_n', 'recent_weight', 'adopted_eb', 'validation_windows'):
+                self.assertIn(col, row)
+        self.assertFalse(by_metric['SB']['adopted_eb'])
+        self.assertEqual(by_metric['SB']['recent_weight'], 0.0)
+        self.assertAlmostEqual(by_metric['SB']['smoothed_mae'], by_metric['SB']['season_mae'])
+        self.assertTrue(by_metric['HR']['adopted_eb'])
+        self.assertLess(by_metric['HR']['smoothed_mae'], by_metric['HR']['season_mae'])
+
 
 if __name__=='__main__':unittest.main()
+
