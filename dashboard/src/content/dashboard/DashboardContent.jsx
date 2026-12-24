@@ -585,32 +585,49 @@ export function DashboardContent() {
     policySourceRows
       .filter((row) => row.record_type === "streaming" && Number(row.k) === 5)
       .forEach((row) => {
-        const diffSign = Number(row.k_diff_vs_naive) >= 0 ? "+" : "";
+        const diffVal = Number(row.k_diff_vs_naive);
+        const diffSign = diffVal >= 0 ? "+" : "";
+        const streamVerdict = row.policy === "naive_observed_k"
+          ? t("Baseline")
+          : (row.k_significant && diffVal > 0
+            ? t("Champion")
+            : (row.k_significant && diffVal < 0
+              ? t("Significantly worse")
+              : t("Non-significant delta")));
         policyCausalRows.push({
           study_display: t("Streaming K=5"),
           method_display: t(row.policy_label),
           estimate_display: `${Number(row.mean_strikeouts).toFixed(2)} K · RV ${Number(row.mean_run_value_per_100).toFixed(2)}`,
           check_display: row.policy === "naive_observed_k"
             ? t("Baseline")
-            : `ΔK ${diffSign}${Number(row.k_diff_vs_naive).toFixed(2)} (p=${Number(row.k_p_value).toFixed(3)})`,
-          verdict_display: row.policy === "naive_observed_k"
-            ? t("Baseline")
-            : (row.k_significant ? t("Champion") : t("Non-significant delta")),
+            : `ΔK ${diffSign}${diffVal.toFixed(2)} (p=${Number(row.k_p_value).toFixed(3)})`,
+          verdict_display: streamVerdict,
         });
       });
 
     policySourceRows
       .filter((row) => row.record_type === "draft_board_variant")
       .forEach((row) => {
-        const isOrig = row.variant === "original_weights";
+        const isOrig = row.variant === "original_draft_board";
+        const deltaRho = Number(row.diff_vs_original_composite);
+        const pValDisplay = hasNumber(row.p_value_vs_original_composite)
+          ? Number(row.p_value_vs_original_composite).toFixed(3)
+          : "—";
+        const draftVerdict = isOrig
+          ? t("Retained baseline")
+          : (row.is_significant && deltaRho > 0
+            ? t("Champion")
+            : (row.is_significant && deltaRho < 0
+              ? t("Significantly worse")
+              : t("Non-significant delta")));
         policyCausalRows.push({
           study_display: t("Draft Board 25→26"),
           method_display: t(row.variant_label),
           estimate_display: `ρ=${Number(row.composite_spearman_rho).toFixed(3)} · Q1 +${Number(row.top_quintile_composite_lift).toFixed(2)}σ`,
           check_display: isOrig
             ? `n=${row.n_pitchers}`
-            : `Δρ ${Number(row.diff_vs_original_composite) >= 0 ? "+" : ""}${Number(row.diff_vs_original_composite).toFixed(3)} (p=${Number(row.p_value_vs_original_composite).toFixed(3)})`,
-          verdict_display: isOrig ? t("Retained baseline") : t("Non-significant delta"),
+            : `Δρ ${deltaRho >= 0 ? "+" : ""}${deltaRho.toFixed(3)} (p=${pValDisplay})`,
+          verdict_display: draftVerdict,
         });
       });
 

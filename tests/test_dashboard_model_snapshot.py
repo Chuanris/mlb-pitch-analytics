@@ -118,6 +118,66 @@ class DashboardModelSnapshotTests(unittest.TestCase):
             all(row["stream_score"] is None for row in self.stream_rows if row["probable_status"] == "TBD")
         )
 
+    def test_policy_backtest_draft_board_variants_have_nonzero_metrics_and_baseline_label(self):
+        policy_rows = self.snapshot["queries"]["policy_backtest"]["rows"]
+        draft_rows = [row for row in policy_rows if row.get("record_type") == "draft_board_variant"]
+        self.assertEqual(len(draft_rows), 3)
+        by_variant = {row["variant"]: row for row in draft_rows}
+        self.assertIn("original_draft_board", by_variant)
+        self.assertEqual(
+            by_variant["original_draft_board"]["variant_label"],
+            "Current Draft Board (40/25/20/15)",
+        )
+        self.assertIsNone(by_variant["original_draft_board"]["p_value_vs_original_composite"])
+        for variant_key, row in by_variant.items():
+            self.assertGreater(row["n_pitchers"], 0, f"{variant_key} n_pitchers should be > 0")
+            self.assertGreater(
+                row["composite_spearman_rho"], 0.0, f"{variant_key} composite_spearman_rho should be > 0"
+            )
+            self.assertGreater(
+                row["top_quintile_composite_lift"],
+                0.0,
+                f"{variant_key} top_quintile_composite_lift should be > 0",
+            )
+
+    def test_causal_study_attaches_aipw_specific_e_values(self):
+        causal_rows = self.snapshot["queries"]["causal_study"]["rows"]
+        est_rows = [row for row in causal_rows if row.get("record_type") == "estimator"]
+        by_key = {(row["outcome"], row["estimator"]): row for row in est_rows}
+        self.assertIn(("whiff_rate", "did"), by_key)
+        self.assertIn(("whiff_rate", "aipw"), by_key)
+        self.assertIn(("run_value_per_100", "did"), by_key)
+        self.assertIn(("run_value_per_100", "aipw"), by_key)
+        # AIPW E-values must come from sensitivity[outcome]['aipw'], distinct from DiD
+        self.assertNotEqual(
+            by_key[("whiff_rate", "aipw")]["e_value_point"],
+            by_key[("whiff_rate", "did")]["e_value_point"],
+        )
+        self.assertNotEqual(
+            by_key[("run_value_per_100", "aipw")]["e_value_point"],
+            by_key[("run_value_per_100", "did")]["e_value_point"],
+        )
+        causal_manifest_path = MODEL_DIR / "causal_study.json"
+        if causal_manifest_path.is_file():
+            causal_manifest = json.loads(causal_manifest_path.read_text(encoding="utf-8"))
+            for outcome in ("whiff_rate", "run_value_per_100"):
+                sens = causal_manifest["refutations"]["sensitivity"][outcome]
+                self.assertAlmostEqual(
+                    by_key[(outcome, "did")]["e_value_point"],
+                    round(float(sens["e_value_point"]), 2),
+                )
+                self.assertAlmostEqual(
+                    by_key[(outcome, "aipw")]["e_value_point"],
+                    round(float(sens["aipw"]["e_value_point"]), 2),
+                )
+
+    def test_starter_forecast_metadata_uses_negbin_glm_not_ridge_k(self):
+        formula = self.snapshot["queries"]["starter_forecast_evaluation"]["source"][
+            "metricDefinitions"
+        ][0]["formula"]
+        self.assertIn("negbin_glm", formula)
+        self.assertNotIn("ridge_k", formula)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -162,7 +162,7 @@ def _write_synthetic_outputs(outputs_dir: Path) -> None:
                     },
                 },
                 "draft_board_cross_season_backtest": {
-                    "variants": {"original_weights": {"overall": {}}},
+                    "variants": {"original_draft_board": {"targets": {}}},
                     "comparisons_vs_original": {},
                     "lean_cohorts": {},
                 },

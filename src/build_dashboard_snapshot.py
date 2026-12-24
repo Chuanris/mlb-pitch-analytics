@@ -457,7 +457,7 @@ POLICY_LABELS = {
 }
 
 DRAFT_VARIANT_LABELS = {
-    "original_weights": "Current Draft Board (40/25/20/15)",
+    "original_draft_board": "Current Draft Board (40/25/20/15)",
     "stability_weighted_observed": "Stability-weighted observed",
     "oof_model_enhanced": "2025 OOF model-enhanced",
 }
@@ -507,11 +507,11 @@ def policy_backtest_rows(outputs_dir: Path) -> list[dict]:
     variants = draft_bt.get("variants", {})
     comps = draft_bt.get("comparisons_vs_original", {})
     for variant_key, vdata in variants.items():
-        overall = vdata.get("overall", {})
-        comp_skill = overall.get("composite_2026_skill", {})
-        whiff_skill = overall.get("whiff_rate", {})
-        kbb_skill = overall.get("k_minus_bb_rate", {})
-        rv_skill = overall.get("run_value_per_100", {})
+        targets = vdata.get("targets") or vdata.get("overall") or {}
+        comp_skill = targets.get("composite_2026_skill", {})
+        whiff_skill = targets.get("whiff_rate", {})
+        kbb_skill = targets.get("k_minus_bb_rate", {})
+        rv_skill = targets.get("run_value_per_100", {})
         diff_block = comps.get(variant_key, {}).get("composite_2026_skill", {})
         rows.append(
             {
@@ -581,6 +581,7 @@ def causal_study_rows(outputs_dir: Path) -> list[dict]:
             eblock = oblock.get(est_key)
             if not isinstance(eblock, dict):
                 continue
+            est_sens = sens.get("aipw", sens) if est_key == "aipw" else sens
             rows.append(
                 {
                     "record_type": "estimator",
@@ -597,8 +598,8 @@ def causal_study_rows(outputs_dir: Path) -> list[dict]:
                     "n_treated": int(eblock.get("n_treated", 0)),
                     "n_control": int(eblock.get("n_control", 0)),
                     "verdict": verdict,
-                    "e_value_point": round(float(sens.get("e_value_point", 1.0)), 2),
-                    "e_value_ci": round(float(sens.get("e_value_ci", 1.0)), 2),
+                    "e_value_point": round(float(est_sens.get("e_value_point", 1.0)), 2),
+                    "e_value_ci": round(float(est_sens.get("e_value_ci", 1.0)), 2),
                     "matched_pairs": int(counts.get("matched_pairs", 0)),
                     "max_abs_smd_before": round(float(balance.get("max_abs_smd_before", 0.0)), 3),
                     "max_abs_smd_after": round(float(balance.get("max_abs_smd_after", 0.0)), 3),
@@ -699,7 +700,7 @@ def starter_forecast_queries(
                     {
                         "label": "Next-start strikeouts",
                         "definition": label,
-                        "formula": "Champion: gbdt_poisson_k (LightGBM Poisson regression with pregame workload, matchup, park, velocity, and expected-whiff/hard-hit pitch-model features) paired with adaptive NegBin conformal prediction intervals targeting 80% coverage. Baselines: training league mean, recent_starts shrinkage, workload_opponent, and ridge_k. MAE = mean(abs(predicted K - actual K)).",
+                        "formula": "Champion: gbdt_poisson_k (LightGBM Poisson regression with pregame workload, matchup, park, velocity, and expected-whiff/hard-hit pitch-model features) paired with adaptive NegBin conformal prediction intervals targeting 80% coverage. Baselines: training league mean, recent_starts shrinkage, workload_opponent, and negbin_glm. MAE = mean(abs(predicted K - actual K)).",
                         "componentIds": [component],
                         "sourceLineage": [{"files": [f"outputs/forecast/{filename}", "outputs/forecast/model_manifest.json"]}],
                     }

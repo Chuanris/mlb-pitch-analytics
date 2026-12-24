@@ -308,6 +308,50 @@ class NotebookBuildersTests(unittest.TestCase):
             self.assertIn("whiff_summary_champ", whiff_tldr)
             self.assertIn("hh_summary_champ", hh_tldr)
 
+    def test_physics_eb_rolling_includes_reference_feature_families(self):
+        whiff_manifest = _sample_manifest(
+            target_key="whiff",
+            champion="lightgbm_physics_eb_rolling_platt_calibrated",
+            base_model="lightgbm_physics_eb_rolling",
+            test_start="2026-06-13",
+            test_end="2026-09-03",
+            cal_accepted=True,
+            cal_method="platt",
+        )
+        whiff_manifest["physics_ablation"] = {
+            "reference_model": "hist_gradient_boosting_rolling_form_pitch_type_matchup"
+        }
+        w_inc, w_exc = whiff_nb._feature_family_summary(
+            "lightgbm_physics_eb_rolling", whiff_manifest
+        )
+        self.assertIn("pitch-type history", w_inc)
+        self.assertIn("pitcher-batter matchup history", w_inc)
+        self.assertIn("pitch-physics features", w_inc)
+        self.assertIn("Empirical Bayes rolling shrinkage", w_inc)
+        self.assertNotIn("pitch-type history", w_exc)
+        self.assertNotIn("pitcher-batter matchup history", w_exc)
+
+        hh_manifest = _sample_manifest(
+            target_key="hard_hit",
+            champion="lightgbm_physics_eb_rolling_beta_calibrated",
+            base_model="lightgbm_physics_eb_rolling",
+            test_start="2026-06-13",
+            test_end="2026-09-03",
+            cal_accepted=True,
+            cal_method="beta",
+        )
+        hh_manifest["physics_ablation"] = {
+            "reference_model": "hist_gradient_boosting_rolling_form_pitch_type"
+        }
+        h_inc, h_exc = hh_nb._feature_family_summary(
+            "lightgbm_physics_eb_rolling", hh_manifest
+        )
+        self.assertIn("pitch-type history", h_inc)
+        self.assertIn("pitch-physics features", h_inc)
+        self.assertIn("Empirical Bayes rolling shrinkage", h_inc)
+        self.assertNotIn("pitch-type history", h_exc)
+        self.assertIn("pitcher-batter matchup history", h_exc)
+
 
 if __name__ == "__main__":
     unittest.main()

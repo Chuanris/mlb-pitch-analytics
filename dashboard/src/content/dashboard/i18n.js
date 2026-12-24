@@ -378,6 +378,7 @@ const zhTW = {
   "Significant (caution: neg-control)": "統計顯著（注意負控制警示）",
   "Retained baseline": "保留現行權重",
   "Non-significant delta": "差異未達顯著",
+  "Significantly worse": "顯著較差",
   "Champion": "冠軍模型",
   "Baseline": "基準模型",
   "Candidate": "候選模型",

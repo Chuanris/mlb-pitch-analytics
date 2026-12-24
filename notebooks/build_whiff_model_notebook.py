@@ -51,14 +51,24 @@ def load_whiff_manifest(metrics_json: str | Path | None = None) -> dict[str, Any
     )
 
 
-def _feature_family_summary(base_model: str) -> tuple[list[str], list[str]]:
+def _feature_family_summary(
+    base_model: str, manifest: dict[str, Any] | None = None
+) -> tuple[list[str], list[str]]:
     tokens = base_model.lower()
+    effective = tokens
+    if "physics" in tokens or "eb_rolling" in tokens:
+        ref_model = (
+            (manifest or {}).get("physics_ablation", {}).get("reference_model")
+            or "hist_gradient_boosting_rolling_form_pitch_type_matchup"
+        )
+        effective = f"{tokens} {str(ref_model).lower()}"
     checks = (
-        ("pitch-type history", "pitch_type" in tokens),
-        ("pitcher-batter matchup history", "matchup" in tokens),
-        ("14-day recent form", "recent" in tokens),
-        ("weather context", "weather" in tokens),
-        ("pitch-physics features", "physics" in tokens or "stuff" in tokens),
+        ("pitch-type history", "pitch_type" in effective),
+        ("pitcher-batter matchup history", "matchup" in effective),
+        ("14-day recent form", "recent" in effective),
+        ("weather context", "weather" in effective),
+        ("pitch-physics features", "physics" in effective or "stuff" in effective),
+        ("Empirical Bayes rolling shrinkage", "eb_rolling" in effective),
     )
     included = [label for label, present in checks if present]
     excluded = [label for label, present in checks if not present]
@@ -116,7 +126,7 @@ def render_whiff_tldr(manifest: dict[str, Any]) -> str:
             f"and ROC-AUC **{champ_auc:.4f}**."
         )
 
-    included, excluded = _feature_family_summary(base_model)
+    included, excluded = _feature_family_summary(base_model, manifest)
     included_text = ", ".join(included) if included else "base tracking and rolling-form features"
     excluded_text = ", ".join(excluded) if excluded else "none of the evaluated optional families"
     feature_sentence = (
@@ -194,7 +204,7 @@ def render_whiff_takeaways(manifest: dict[str, Any]) -> str:
         or calibration.get("method")
         or ("platt" if cal_accepted else "none")
     )
-    included, excluded = _feature_family_summary(base_model)
+    included, excluded = _feature_family_summary(base_model, manifest)
 
     bullets = [
         f"- `{base_model}` won chronological validation and produced the final champion "
