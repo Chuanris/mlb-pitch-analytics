@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import argparse
-import json
+from collections.abc import Callable
 from datetime import datetime, timezone
+from functools import partial
+import json
+from typing import Any
 
 import duckdb
 import joblib
+import lightgbm
 import numpy as np
 import pandas as pd
 import sklearn
@@ -18,6 +22,7 @@ from sklearn.metrics import (
 from sklearn.pipeline import Pipeline
 
 from src.common import load_config, project_path
+from src.model_stats import apply_calibrator
 from src.train_whiff_model import (
     BASE_CATEGORICAL_FEATURES,
     BASE_NUMERIC_FEATURES,
@@ -25,15 +30,22 @@ from src.train_whiff_model import (
     FORBIDDEN_LEAKAGE_COLUMNS,
     IDENTIFIER_COLUMNS,
     NUMERIC_FEATURES,
+    PHYSICS_NUMERIC_FEATURES,
     TIME_WEATHER_CATEGORICAL_FEATURES,
     TIME_WEATHER_NUMERIC_FEATURES,
+    _SmoothedGroupBaselineEstimator,
     assert_feature_contract,
     build_gradient_pipeline,
+    build_lightgbm_pipeline,
     build_logistic_pipeline,
+    build_validation_predictions_frame,
     expected_calibration_error,
     finalize_champion_and_calibration,
+    generate_pitcher_grouped_oof,
     limit_rows,
     make_time_split,
+    summarize_ablation_and_comparison,
+    tune_lightgbm_expanding_cv,
 )
 
 
@@ -70,6 +82,32 @@ HARD_HIT_MATCHUP_NUMERIC_FEATURES = [
     "matchup_batted_balls_prior_20",
     "matchup_hard_hit_rate_prior_20_batted_balls",
 ]
+HARD_HIT_PHYSICS_EB_PAIRS: list[tuple[str, str, float]] = [
+    ("pitcher_hard_hit_rate_allowed_prior_200_batted_balls", "pitcher_batted_balls_prior_200", 50.0),
+    ("pitcher_hard_hit_rate_allowed_prior_30d", "pitcher_batted_balls_prior_30d", 30.0),
+    ("batter_hard_hit_rate_prior_50_batted_balls", "batter_batted_balls_prior_50", 25.0),
+    ("batter_hard_hit_rate_prior_30d", "batter_batted_balls_prior_30d", 25.0),
+    (
+        "pitcher_pitch_type_hard_hit_rate_allowed_prior_100_batted_balls",
+        "pitcher_pitch_type_batted_balls_prior_100",
+        35.0,
+    ),
+    (
+        "pitcher_pitch_type_hard_hit_rate_allowed_prior_30d",
+        "pitcher_pitch_type_batted_balls_prior_30d",
+        25.0,
+    ),
+    (
+        "batter_pitch_type_hard_hit_rate_prior_30_batted_balls",
+        "batter_pitch_type_batted_balls_prior_30",
+        20.0,
+    ),
+    (
+        "batter_pitch_type_hard_hit_rate_prior_30d",
+        "batter_pitch_type_batted_balls_prior_30d",
+        20.0,
+    ),
+]
 MODEL_COMPLEXITY_RANK: dict[str, int] = {
     "smoothed_group_baseline": 0,
     "logistic_regression": 1,
@@ -83,6 +121,9 @@ MODEL_COMPLEXITY_RANK: dict[str, int] = {
     "hist_gradient_boosting_tuned_pitch_type": 5,
     "hist_gradient_boosting_rolling_form_matchup": 5,
     "hist_gradient_boosting_rolling_form_pitch_type_matchup": 6,
+    "hist_gradient_boosting_physics": 7,
+    "hist_gradient_boosting_physics_eb_rolling": 8,
+    "lightgbm_physics_eb_rolling": 9,
 }
 
 
@@ -203,6 +244,7 @@ def main(argv: list[str] | None = None) -> None:
 
     all_numeric_features = (
         NUMERIC_FEATURES
+        + PHYSICS_NUMERIC_FEATURES
         + HARD_HIT_ROLLING_NUMERIC_FEATURES
         + HARD_HIT_RECENT_FORM_NUMERIC_FEATURES
         + HARD_HIT_PITCH_TYPE_ROLLING_NUMERIC_FEATURES
@@ -212,7 +254,9 @@ def main(argv: list[str] | None = None) -> None:
     config = load_config(args.config)
     database_path = project_path(config["paths"]["database"])
     model_dir = project_path(config["paths"]["outputs_dir"]) / "models"
+    predictions_dir = project_path(config["paths"]["outputs_dir"]) / "predictions"
     model_dir.mkdir(parents=True, exist_ok=True)
+    predictions_dir.mkdir(parents=True, exist_ok=True)
 
     selected_columns = IDENTIFIER_COLUMNS + all_numeric_features + CATEGORICAL_FEATURES + [TARGET_COLUMN]
     connection = duckdb.connect(str(database_path), read_only=True)
@@ -242,43 +286,45 @@ def main(argv: list[str] | None = None) -> None:
     train = partitions["train"]
     baseline = fit_baseline(train)
 
-    model_specs: dict[str, tuple[Pipeline, list[str]]] = {
+    model_builders: dict[str, tuple[Callable[[], Any], list[str]]] = {
         "logistic_regression": (
-            build_logistic_pipeline(BASE_NUMERIC_FEATURES, BASE_CATEGORICAL_FEATURES),
+            partial(build_logistic_pipeline, BASE_NUMERIC_FEATURES, BASE_CATEGORICAL_FEATURES),
             BASE_NUMERIC_FEATURES + BASE_CATEGORICAL_FEATURES,
         )
     }
+    lgbm_cv_summary: dict[str, Any] | None = None
     if not args.skip_gradient:
-        model_specs["hist_gradient_boosting_base"] = (
-            build_gradient_pipeline(BASE_NUMERIC_FEATURES, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_base"] = (
+            partial(build_gradient_pipeline, BASE_NUMERIC_FEATURES, BASE_CATEGORICAL_FEATURES),
             BASE_NUMERIC_FEATURES + BASE_CATEGORICAL_FEATURES,
         )
-        model_specs["hist_gradient_boosting_time_weather"] = (
-            build_gradient_pipeline(NUMERIC_FEATURES, CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_time_weather"] = (
+            partial(build_gradient_pipeline, NUMERIC_FEATURES, CATEGORICAL_FEATURES),
             NUMERIC_FEATURES + CATEGORICAL_FEATURES,
         )
         rolling_numeric = BASE_NUMERIC_FEATURES + HARD_HIT_ROLLING_NUMERIC_FEATURES
-        model_specs["hist_gradient_boosting_rolling_form"] = (
-            build_gradient_pipeline(rolling_numeric, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form"] = (
+            partial(build_gradient_pipeline, rolling_numeric, BASE_CATEGORICAL_FEATURES),
             rolling_numeric + BASE_CATEGORICAL_FEATURES,
         )
         recent_form_numeric = rolling_numeric + HARD_HIT_RECENT_FORM_NUMERIC_FEATURES
-        model_specs["hist_gradient_boosting_rolling_form_recent"] = (
-            build_gradient_pipeline(recent_form_numeric, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form_recent"] = (
+            partial(build_gradient_pipeline, recent_form_numeric, BASE_CATEGORICAL_FEATURES),
             recent_form_numeric + BASE_CATEGORICAL_FEATURES,
         )
         rolling_weather_numeric = NUMERIC_FEATURES + HARD_HIT_ROLLING_NUMERIC_FEATURES
-        model_specs["hist_gradient_boosting_rolling_form_time_weather"] = (
-            build_gradient_pipeline(rolling_weather_numeric, CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form_time_weather"] = (
+            partial(build_gradient_pipeline, rolling_weather_numeric, CATEGORICAL_FEATURES),
             rolling_weather_numeric + CATEGORICAL_FEATURES,
         )
         pitch_type_numeric = rolling_numeric + HARD_HIT_PITCH_TYPE_ROLLING_NUMERIC_FEATURES
-        model_specs["hist_gradient_boosting_rolling_form_pitch_type"] = (
-            build_gradient_pipeline(pitch_type_numeric, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form_pitch_type"] = (
+            partial(build_gradient_pipeline, pitch_type_numeric, BASE_CATEGORICAL_FEATURES),
             pitch_type_numeric + BASE_CATEGORICAL_FEATURES,
         )
-        model_specs["hist_gradient_boosting_tuned_pitch_type"] = (
-            build_gradient_pipeline(
+        model_builders["hist_gradient_boosting_tuned_pitch_type"] = (
+            partial(
+                build_gradient_pipeline,
                 pitch_type_numeric,
                 BASE_CATEGORICAL_FEATURES,
                 learning_rate=0.06,
@@ -291,13 +337,13 @@ def main(argv: list[str] | None = None) -> None:
         recent_pitch_type_numeric = (
             recent_form_numeric + HARD_HIT_PITCH_TYPE_ROLLING_NUMERIC_FEATURES
         )
-        model_specs["hist_gradient_boosting_rolling_form_recent_pitch_type"] = (
-            build_gradient_pipeline(recent_pitch_type_numeric, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form_recent_pitch_type"] = (
+            partial(build_gradient_pipeline, recent_pitch_type_numeric, BASE_CATEGORICAL_FEATURES),
             recent_pitch_type_numeric + BASE_CATEGORICAL_FEATURES,
         )
         matchup_numeric = rolling_numeric + HARD_HIT_MATCHUP_NUMERIC_FEATURES
-        model_specs["hist_gradient_boosting_rolling_form_matchup"] = (
-            build_gradient_pipeline(matchup_numeric, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form_matchup"] = (
+            partial(build_gradient_pipeline, matchup_numeric, BASE_CATEGORICAL_FEATURES),
             matchup_numeric + BASE_CATEGORICAL_FEATURES,
         )
         pitch_type_matchup_numeric = (
@@ -305,10 +351,48 @@ def main(argv: list[str] | None = None) -> None:
             + HARD_HIT_PITCH_TYPE_ROLLING_NUMERIC_FEATURES
             + HARD_HIT_MATCHUP_NUMERIC_FEATURES
         )
-        model_specs["hist_gradient_boosting_rolling_form_pitch_type_matchup"] = (
-            build_gradient_pipeline(pitch_type_matchup_numeric, BASE_CATEGORICAL_FEATURES),
+        model_builders["hist_gradient_boosting_rolling_form_pitch_type_matchup"] = (
+            partial(build_gradient_pipeline, pitch_type_matchup_numeric, BASE_CATEGORICAL_FEATURES),
             pitch_type_matchup_numeric + BASE_CATEGORICAL_FEATURES,
         )
+        physics_numeric = pitch_type_numeric + PHYSICS_NUMERIC_FEATURES
+        model_builders["hist_gradient_boosting_physics"] = (
+            partial(build_gradient_pipeline, physics_numeric, BASE_CATEGORICAL_FEATURES),
+            physics_numeric + BASE_CATEGORICAL_FEATURES,
+        )
+        model_builders["hist_gradient_boosting_physics_eb_rolling"] = (
+            partial(
+                build_gradient_pipeline,
+                physics_numeric,
+                BASE_CATEGORICAL_FEATURES,
+                eb_pairs=HARD_HIT_PHYSICS_EB_PAIRS,
+            ),
+            physics_numeric + BASE_CATEGORICAL_FEATURES,
+        )
+        print("Tuning LightGBM via 3-fold expanding chronological CV inside 2025 train...", flush=True)
+        lgbm_best_params, lgbm_cv_summary = tune_lightgbm_expanding_cv(
+            train_frame=train,
+            numeric_features=physics_numeric,
+            categorical_features=BASE_CATEGORICAL_FEATURES,
+            target_col=TARGET_COLUMN,
+            eb_pairs=HARD_HIT_PHYSICS_EB_PAIRS,
+            n_splits=3,
+        )
+        model_builders["lightgbm_physics_eb_rolling"] = (
+            partial(
+                build_lightgbm_pipeline,
+                physics_numeric,
+                BASE_CATEGORICAL_FEATURES,
+                eb_pairs=HARD_HIT_PHYSICS_EB_PAIRS,
+                **lgbm_best_params,
+            ),
+            physics_numeric + BASE_CATEGORICAL_FEATURES,
+        )
+
+    model_specs: dict[str, tuple[Pipeline, list[str]]] = {
+        name: (builder(), feature_columns)
+        for name, (builder, feature_columns) in model_builders.items()
+    }
 
     print(
         "Time split | "
@@ -365,6 +449,56 @@ def main(argv: list[str] | None = None) -> None:
     calibration_manifest = selection["probability_calibration"]
     probability_calibrator = selection["probability_calibrator"]
     calibration_method = selection["calibration_method"]
+
+    if champion_base_model == "smoothed_group_baseline":
+        champion_builder: Callable[[], Any] = partial(
+            _SmoothedGroupBaselineEstimator, TARGET_COLUMN
+        )
+        champion_features = list(BASELINE_GROUP_COLUMNS)
+    else:
+        champion_builder, champion_features = model_builders[champion_base_model]
+
+    print(
+        f"Generating 5-fold pitcher-grouped 2025 OOF for champion base '{champion_base_model}'...",
+        flush=True,
+    )
+    oof_frame = generate_pitcher_grouped_oof(
+        train_frame=train,
+        build_fn=champion_builder,
+        feature_columns=champion_features,
+        target_col=TARGET_COLUMN,
+        n_splits=5,
+    )
+    oof_frame["model"] = champion_base_model
+    oof_path = predictions_dir / "hard_hit_oof_2025.parquet"
+    oof_frame.to_parquet(oof_path, index=False)
+
+    raw_val_pred = prediction_cache["validation"][champion_base_model]
+    if probability_calibrator is not None and calibration_method is not None:
+        val_pred_for_export = apply_calibrator(
+            str(calibration_method), probability_calibrator, raw_val_pred
+        )
+    else:
+        val_pred_for_export = np.clip(np.asarray(raw_val_pred, dtype=float), 1e-6, 1.0 - 1e-6)
+    val_predictions_frame = build_validation_predictions_frame(
+        partitions["validation"],
+        val_pred_for_export,
+        TARGET_COLUMN,
+        champion,
+    )
+    val_predictions_path = predictions_dir / "hard_hit_val_predictions.parquet"
+    val_predictions_frame.to_parquet(val_predictions_path, index=False)
+
+    physics_ablation: dict[str, Any] | None = None
+    lightgbm_vs_hgb: dict[str, Any] | None = None
+    if not args.skip_gradient:
+        physics_ablation, lightgbm_vs_hgb = summarize_ablation_and_comparison(
+            target_column=TARGET_COLUMN,
+            partitions=partitions,
+            metrics=metrics,
+            prediction_cache=prediction_cache,
+            reference_model="hist_gradient_boosting_rolling_form_pitch_type",
+        )
 
     baseline_test_loss = metrics["smoothed_group_baseline"]["test"]["log_loss"]
     champion_test_loss = metrics[champion]["test"]["log_loss"]
@@ -423,25 +557,44 @@ def main(argv: list[str] | None = None) -> None:
         "features": {
             "base_numeric": BASE_NUMERIC_FEATURES,
             "base_categorical": BASE_CATEGORICAL_FEATURES,
+            "physics_numeric": PHYSICS_NUMERIC_FEATURES,
             "time_weather_numeric": TIME_WEATHER_NUMERIC_FEATURES,
             "time_weather_categorical": TIME_WEATHER_CATEGORICAL_FEATURES,
             "rolling_form_numeric": HARD_HIT_ROLLING_NUMERIC_FEATURES,
             "recent_form_numeric": HARD_HIT_RECENT_FORM_NUMERIC_FEATURES,
             "pitch_type_rolling_numeric": HARD_HIT_PITCH_TYPE_ROLLING_NUMERIC_FEATURES,
             "matchup_numeric": HARD_HIT_MATCHUP_NUMERIC_FEATURES,
+            "eb_rolling_pairs": [
+                {"rate": rate, "count": count, "prior_weight": weight}
+                for rate, count, weight in HARD_HIT_PHYSICS_EB_PAIRS
+            ],
             "forbidden_leakage_columns": sorted(FORBIDDEN_LEAKAGE_COLUMNS),
         },
         "library_versions": {
             "duckdb": duckdb.__version__,
             "pandas": pd.__version__,
             "scikit_learn": sklearn.__version__,
+            "lightgbm": lightgbm.__version__,
         },
         "champion": champion,
         "champion_base_model": champion_base_model,
         "champion_selection": selection["champion_selection"],
         "probability_calibration": calibration_manifest,
+        "lightgbm_expanding_cv": lgbm_cv_summary,
+        "physics_ablation": physics_ablation,
+        "lightgbm_vs_hgb": lightgbm_vs_hgb,
         "test_bootstrap_vs_baseline": selection["test_bootstrap_vs_baseline"],
         "test_bootstrap_vs_runner_up": selection["test_bootstrap_vs_runner_up"],
+        "oof_artifacts": {
+            "oof_2025_path": str(oof_path),
+            "oof_2025_rows": int(len(oof_frame)),
+            "oof_2025_folds": int(oof_frame["oof_fold"].nunique()),
+            "oof_2025_metrics": evaluate_predictions(
+                oof_frame["actual_event"], oof_frame["predicted_probability"].to_numpy()
+            ),
+            "val_predictions_path": str(val_predictions_path),
+            "val_predictions_rows": int(len(val_predictions_frame)),
+        },
         "champion_test_log_loss_improvement_pct_vs_baseline": improvement,
         "time_weather_test_log_loss_delta_vs_base": weather_delta,
         "rolling_form_test_log_loss_delta_vs_base": rolling_delta,
@@ -449,6 +602,21 @@ def main(argv: list[str] | None = None) -> None:
         "pitch_type_test_log_loss_delta_vs_rolling_form": pitch_type_delta,
         "matchup_test_log_loss_delta_vs_rolling_form": matchup_delta,
         "pitch_type_matchup_test_log_loss_delta_vs_rolling_form": pitch_type_matchup_delta,
+        "physics_test_log_loss_delta_vs_reference": (
+            physics_ablation["test_log_loss_delta_physics_vs_reference"]
+            if physics_ablation is not None
+            else None
+        ),
+        "eb_rolling_test_log_loss_delta_vs_physics": (
+            physics_ablation["test_log_loss_delta_eb_vs_physics"]
+            if physics_ablation is not None
+            else None
+        ),
+        "lightgbm_vs_hgb_test_log_loss_delta": (
+            lightgbm_vs_hgb["test_log_loss_delta"]
+            if lightgbm_vs_hgb is not None
+            else None
+        ),
         "metrics": metrics,
     }
 
