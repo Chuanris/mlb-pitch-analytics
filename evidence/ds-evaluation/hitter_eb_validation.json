@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-24T17:42:25.520523+00:00",
+  "data_through": "2026-09-22",
+  "method": "conditional-rate-eb-v2",
+  "validation_windows": "2026-07-22–2026-07-28; 2026-08-05–2026-08-11",
+  "scope": "Observed future PA/AB isolate rate quality; no playing-time validation.",
+  "summary": {
+    "total_categories": 5,
+    "adopted_eb_count": 4,
+    "improved_or_tied_count": 4
+  },
+  "categories": [
+    {
+      "metric": "R",
+      "player_weeks": 927,
+      "smoothed_mae": 1.1263261622818217,
+      "season_mae": 1.1467405945600446,
+      "mae_delta_eb_minus_season": -0.020414432278222927,
+      "prior_n": 718.7347369228834,
+      "recent_weight": 1.0,
+      "adopted_eb": true,
+      "validation_windows": "2026-07-22–2026-07-28; 2026-08-05–2026-08-11",
+      "windows": "2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22",
+      "scope": "Conditional on observed future PA/AB; not a playing-time or roster backtest"
+    },
+    {
+      "metric": "HR",
+      "player_weeks": 927,
+      "smoothed_mae": 0.5866671605567819,
+      "season_mae": 0.5833187109523627,
+      "mae_delta_eb_minus_season": 0.003348449604419268,
+      "prior_n": 267.51529875957584,
+      "recent_weight": 0.0,
+      "adopted_eb": true,
+      "validation_windows": "2026-07-22–2026-07-28; 2026-08-05–2026-08-11",
+      "windows": "2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22",
+      "scope": "Conditional on observed future PA/AB; not a playing-time or roster backtest"
+    },
+    {
+      "metric": "RBI",
+      "player_weeks": 927,
+      "smoothed_mae": 1.3688138838349913,
+      "season_mae": 1.3972716027740235,
+      "mae_delta_eb_minus_season": -0.02845771893903226,
+      "prior_n": 231.1271981592606,
+      "recent_weight": 0.25,
+      "adopted_eb": true,
+      "validation_windows": "2026-07-22–2026-07-28; 2026-08-05–2026-08-11",
+      "windows": "2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22",
+      "scope": "Conditional on observed future PA/AB; not a playing-time or roster backtest"
+    },
+    {
+      "metric": "SB",
+      "player_weeks": 927,
+      "smoothed_mae": 0.38128146155516507,
+      "season_mae": 0.38128146155516507,
+      "mae_delta_eb_minus_season": 0.0,
+      "prior_n": 60.22284605807315,
+      "recent_weight": 0.0,
+      "adopted_eb": false,
+      "validation_windows": "2026-07-22–2026-07-28; 2026-08-05–2026-08-11",
+      "windows": "2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22",
+      "scope": "Conditional on observed future PA/AB; not a playing-time or roster backtest"
+    },
+    {
+      "metric": "H",
+      "player_weeks": 927,
+      "smoothed_mae": 1.4566621014630172,
+      "season_mae": 1.4729223981455144,
+      "mae_delta_eb_minus_season": -0.016260296682497177,
+      "prior_n": 455.399183247084,
+      "recent_weight": 1.0,
+      "adopted_eb": true,
+      "validation_windows": "2026-07-22–2026-07-28; 2026-08-05–2026-08-11",
+      "windows": "2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22",
+      "scope": "Conditional on observed future PA/AB; not a playing-time or roster backtest"
+    }
+  ]
+}

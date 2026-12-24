@@ -1,0 +1,476 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-24T17:42:56.129030+00:00",
+  "study_design": {
+    "pre_season": 2025,
+    "post_season": 2026,
+    "min_pitches_per_season": 300,
+    "treatment_definition": {
+      "min_post_usage": 0.08,
+      "max_pre_usage": 0.02,
+      "min_post_pitches": 50
+    },
+    "pre_trend_split_date": "2025-07-01",
+    "placebo_cutoff_date": "2025-05-15",
+    "seed": 42
+  },
+  "sample_counts": {
+    "total_qualified": 396,
+    "treated_before": 80,
+    "control_before": 316,
+    "treated_in_support": 80,
+    "control_in_support": 297,
+    "dropped_out_of_support_treated": 0,
+    "dropped_out_of_support_control": 19,
+    "dropped_caliper_treated": 1,
+    "dropped_unmatched_control": 218,
+    "matched_pairs": 79,
+    "matched_treated": 79,
+    "matched_control": 79,
+    "matched_total": 158
+  },
+  "added_pitch_breakdown": [
+    {
+      "pitch_type": "SI",
+      "pitchers": 21
+    },
+    {
+      "pitch_type": "FC",
+      "pitchers": 18
+    },
+    {
+      "pitch_type": "ST",
+      "pitchers": 10
+    },
+    {
+      "pitch_type": "SL",
+      "pitchers": 9
+    },
+    {
+      "pitch_type": "CH",
+      "pitchers": 8
+    },
+    {
+      "pitch_type": "CU",
+      "pitchers": 6
+    },
+    {
+      "pitch_type": "FF",
+      "pitchers": 4
+    },
+    {
+      "pitch_type": "FS",
+      "pitchers": 2
+    },
+    {
+      "pitch_type": "KC",
+      "pitchers": 1
+    },
+    {
+      "pitch_type": "SV",
+      "pitchers": 1
+    }
+  ],
+  "matching": {
+    "method": "optimal_1to1_mahalanobis_within_propensity_caliper",
+    "confounders": [
+      "is_starter",
+      "pre_fastball_velocity",
+      "pre_whiff_rate",
+      "pre_hard_hit_rate",
+      "pre_age",
+      "pre_pitches"
+    ],
+    "exact_match_cols": [
+      "is_starter"
+    ],
+    "caliper_sd_propensity_logit": 0.25,
+    "caliper_logit_value": 0.12254854565029447,
+    "max_mahalanobis": 4.5,
+    "common_support_bounds": [
+      0.09308106921249938,
+      0.49041988309279155
+    ],
+    "propensity_summary": {
+      "treated_mean_before": 0.23895394851354795,
+      "control_mean_before": 0.19273681515644447,
+      "treated_mean_after": 0.23577083541760815,
+      "control_mean_after": 0.23387679302847625
+    }
+  },
+  "covariate_balance": {
+    "features": [
+      {
+        "feature": "is_starter",
+        "treated_mean_before": 0.5,
+        "control_mean_before": 0.439873417721519,
+        "smd_before": 0.1202133174391501,
+        "abs_smd_before": 0.1202133174391501,
+        "treated_mean_after": 0.4936708860759494,
+        "control_mean_after": 0.4936708860759494,
+        "smd_after": 0.0,
+        "abs_smd_after": 0.0
+      },
+      {
+        "feature": "pre_fastball_velocity",
+        "treated_mean_before": 94.63930721288743,
+        "control_mean_before": 94.51132240745386,
+        "smd_before": 0.05433249641015461,
+        "abs_smd_before": 0.05433249641015461,
+        "treated_mean_after": 94.66534842720182,
+        "control_mean_after": 94.69605901296954,
+        "smd_after": -0.014911086356587742,
+        "abs_smd_after": 0.014911086356587742
+      },
+      {
+        "feature": "pre_whiff_rate",
+        "treated_mean_before": 0.23981245844602314,
+        "control_mean_before": 0.23949056625495582,
+        "smd_before": 0.006209385492069276,
+        "abs_smd_before": 0.006209385492069276,
+        "treated_mean_after": 0.239905876496828,
+        "control_mean_after": 0.2370135823132024,
+        "smd_after": 0.05655996310757075,
+        "abs_smd_after": 0.05655996310757075
+      },
+      {
+        "feature": "pre_hard_hit_rate",
+        "treated_mean_before": 0.4236647613295986,
+        "control_mean_before": 0.40315521419160816,
+        "smd_before": 0.4357731468801534,
+        "abs_smd_before": 0.4357731468801534,
+        "treated_mean_after": 0.42287430120578207,
+        "control_mean_after": 0.42209976484973605,
+        "smd_after": 0.017732195538014597,
+        "abs_smd_after": 0.017732195538014597
+      },
+      {
+        "feature": "pre_age",
+        "treated_mean_before": 28.2625,
+        "control_mean_before": 29.411392405063292,
+        "smd_before": -0.3226498324050335,
+        "abs_smd_before": 0.3226498324050335,
+        "treated_mean_after": 28.303797468354432,
+        "control_mean_after": 28.151898734177216,
+        "smd_after": 0.04505842835266738,
+        "abs_smd_after": 0.04505842835266738
+      },
+      {
+        "feature": "pre_pitches",
+        "treated_mean_before": 1241.2125,
+        "control_mean_before": 1351.9810126582279,
+        "smd_before": -0.13934831120897334,
+        "abs_smd_before": 0.13934831120897334,
+        "treated_mean_after": 1251.759493670886,
+        "control_mean_after": 1268.1012658227849,
+        "smd_after": -0.02138994186264872,
+        "abs_smd_after": 0.02138994186264872
+      }
+    ],
+    "max_abs_smd_before": 0.4357731468801534,
+    "max_abs_smd_after": 0.05655996310757075,
+    "mean_abs_smd_before": 0.17975441497258904,
+    "mean_abs_smd_after": 0.02594193586958153,
+    "balanced_under_0_10": true,
+    "balanced_under_0_20": true
+  },
+  "estimators": {
+    "whiff_rate": {
+      "direction": "higher_is_better",
+      "treated_pre_mean": 0.239905876496828,
+      "treated_post_mean": 0.23578947018590038,
+      "control_pre_mean": 0.2370135823132024,
+      "control_post_mean": 0.23014660078791246,
+      "delta_outcome_sd": 0.03328752754933215,
+      "did": {
+        "att": 0.0027505752143622856,
+        "se": 0.005300295709459323,
+        "t_stat": 0.5189475012598624,
+        "p_value": 0.6037973515991136,
+        "ci_low": -0.007637813483590162,
+        "ci_high": 0.013138963912314734,
+        "n_treated": 79,
+        "n_control": 79,
+        "n_clusters": 158,
+        "n_obs": 316,
+        "se_type": "cluster_pitcher_id"
+      },
+      "did_velocity_controlled": {
+        "att": 0.0028991990823753287,
+        "se": 0.005059479046159093,
+        "t_stat": 0.5730232413110314,
+        "p_value": 0.5666289576988165,
+        "ci_low": -0.007017197628631559,
+        "ci_high": 0.012815595793382217,
+        "n_treated": 79,
+        "n_control": 79,
+        "n_clusters": 158,
+        "n_obs": 316,
+        "se_type": "cluster_pitcher_id",
+        "velocity_coef": 0.009402608663837712,
+        "velocity_se": 0.0030957577164718144,
+        "velocity_p_value": 0.0023874261143923985
+      },
+      "aipw": {
+        "att": 0.007243131305840717,
+        "se": 0.003956026633730346,
+        "z_stat": 1.8309106526441121,
+        "p_value": 0.06711388007105497,
+        "ci_low": -0.0005105384181519883,
+        "ci_high": 0.014996801029833423,
+        "n_treated": 80,
+        "n_control": 297,
+        "n_total": 377,
+        "n_folds": 5,
+        "propensity_clip": [
+          0.05,
+          0.95
+        ],
+        "propensity_clipped_share": 0.0,
+        "se_type": "analytical_influence_function"
+      },
+      "aipw_velocity_controlled": {
+        "att": 0.006533181753374993,
+        "se": 0.0036405655622331265,
+        "z_stat": 1.7945513249780711,
+        "p_value": 0.07272521425363396,
+        "ci_low": -0.0006021956319587473,
+        "ci_high": 0.013668559138708734,
+        "n_treated": 80,
+        "n_control": 297,
+        "n_total": 377,
+        "n_folds": 5,
+        "propensity_clip": [
+          0.05,
+          0.95
+        ],
+        "propensity_clipped_share": 0.0,
+        "se_type": "analytical_influence_function"
+      }
+    },
+    "run_value_per_100": {
+      "direction": "lower_is_better",
+      "treated_pre_mean": 0.1920130051254975,
+      "treated_post_mean": -0.23644014946486433,
+      "control_pre_mean": -0.30673528417812634,
+      "control_post_mean": -0.06431845794381695,
+      "delta_outcome_sd": 1.2172302419554197,
+      "did": {
+        "att": -0.6708699808246711,
+        "se": 0.18642364819458132,
+        "t_stat": -3.598631328813202,
+        "p_value": 0.00031989629816459844,
+        "ci_low": -1.036253617152616,
+        "ci_high": -0.30548634449672624,
+        "n_treated": 79,
+        "n_control": 79,
+        "n_clusters": 158,
+        "n_obs": 316,
+        "se_type": "cluster_pitcher_id"
+      },
+      "did_velocity_controlled": {
+        "att": -0.6729898485550114,
+        "se": 0.1856011966555643,
+        "t_stat": -3.6259995122980544,
+        "p_value": 0.00028784589639310466,
+        "ci_low": -1.0367615094874534,
+        "ci_high": -0.3092181876225695,
+        "n_treated": 79,
+        "n_control": 79,
+        "n_clusters": 158,
+        "n_obs": 316,
+        "se_type": "cluster_pitcher_id",
+        "velocity_coef": -0.13411228596035157,
+        "velocity_se": 0.0963859977828999,
+        "velocity_p_value": 0.1641016219866852
+      },
+      "aipw": {
+        "att": -0.6390596844634857,
+        "se": 0.15017579718260785,
+        "z_stat": -4.255410635086654,
+        "p_value": 2.0866569607661632e-05,
+        "ci_low": -0.9333988382909888,
+        "ci_high": -0.3447205306359826,
+        "n_treated": 80,
+        "n_control": 297,
+        "n_total": 377,
+        "n_folds": 5,
+        "propensity_clip": [
+          0.05,
+          0.95
+        ],
+        "propensity_clipped_share": 0.0,
+        "se_type": "analytical_influence_function"
+      },
+      "aipw_velocity_controlled": {
+        "att": -0.6260756722428688,
+        "se": 0.1483517652103001,
+        "z_stat": -4.220210466355813,
+        "p_value": 2.440743446911039e-05,
+        "ci_low": -0.9168397890979991,
+        "ci_high": -0.3353115553877384,
+        "n_treated": 80,
+        "n_control": 297,
+        "n_total": 377,
+        "n_folds": 5,
+        "propensity_clip": [
+          0.05,
+          0.95
+        ],
+        "propensity_clipped_share": 0.0,
+        "se_type": "analytical_influence_function"
+      }
+    }
+  },
+  "refutations": {
+    "alpha": 0.05,
+    "pre_trend": {
+      "split_date": "2025-07-01",
+      "whiff_rate": {
+        "att": 0.006557502839298456,
+        "se": 0.009827003319558103,
+        "t_stat": 0.667294252994445,
+        "p_value": 0.5045841965865647,
+        "ci_low": -0.012703069742990982,
+        "ci_high": 0.025818075421587896,
+        "n_treated": 70,
+        "n_control": 69,
+        "n_clusters": 139,
+        "n_obs": 278,
+        "se_type": "cluster_pitcher_id",
+        "passed": true
+      },
+      "run_value_per_100": {
+        "att": 0.5819044058312671,
+        "se": 0.3064781517220027,
+        "t_stat": 1.8986815293740593,
+        "p_value": 0.05760636153363955,
+        "ci_low": -0.01878173359226054,
+        "ci_high": 1.182590545254795,
+        "n_treated": 70,
+        "n_control": 69,
+        "n_clusters": 139,
+        "n_obs": 278,
+        "se_type": "cluster_pitcher_id",
+        "passed": true
+      }
+    },
+    "placebo_date": {
+      "cutoff_date": "2025-05-15",
+      "window_end": "2025-07-01",
+      "whiff_rate": {
+        "att": -0.004804089074061841,
+        "se": 0.013233307040719015,
+        "t_stat": -0.3630301223480731,
+        "p_value": 0.7165823827371595,
+        "ci_low": -0.030740894270231432,
+        "ci_high": 0.02113271612210775,
+        "n_treated": 61,
+        "n_control": 52,
+        "n_clusters": 113,
+        "n_obs": 226,
+        "se_type": "cluster_pitcher_id",
+        "passed": true
+      },
+      "run_value_per_100": {
+        "att": -0.026339857138222733,
+        "se": 0.36213894898149035,
+        "t_stat": -0.07273411825019964,
+        "p_value": 0.9420176980036881,
+        "ci_low": -0.7361191545411319,
+        "ci_high": 0.6834394402646864,
+        "n_treated": 61,
+        "n_control": 52,
+        "n_clusters": 113,
+        "n_obs": 226,
+        "se_type": "cluster_pitcher_id",
+        "passed": true
+      }
+    },
+    "negative_control": {
+      "release_extension": {
+        "att": 0.00990911150790369,
+        "se": 0.019319360779757763,
+        "t_stat": 0.5129109405258457,
+        "p_value": 0.6080136200670294,
+        "ci_low": -0.027956139824757177,
+        "ci_high": 0.047774362840564556,
+        "n_treated": 79,
+        "n_control": 79,
+        "n_clusters": 158,
+        "n_obs": 316,
+        "se_type": "cluster_pitcher_id",
+        "passed": true
+      },
+      "fb_release_pos_z": {
+        "att": -0.041651137722984774,
+        "se": 0.019514301401799442,
+        "t_stat": -2.134390407598402,
+        "p_value": 0.03281083614647458,
+        "ci_low": -0.07989846565397117,
+        "ci_high": -0.0034038097919983773,
+        "n_treated": 79,
+        "n_control": 79,
+        "n_clusters": 158,
+        "n_obs": 316,
+        "se_type": "cluster_pitcher_id",
+        "passed": false
+      }
+    },
+    "sensitivity": {
+      "whiff_rate": {
+        "cohens_d": 0.08263080549571998,
+        "approx_rr_point": 1.0780933162731092,
+        "approx_rr_ci": 1.0,
+        "e_value_point": 1.3682516908199092,
+        "e_value_ci": 1.0,
+        "outcome_sd": 0.03328752754933215,
+        "based_on": "did",
+        "aipw": {
+          "cohens_d": 0.21759294964476975,
+          "approx_rr_point": 1.21897407662865,
+          "approx_rr_ci": 1.0,
+          "e_value_point": 1.735620689763799,
+          "e_value_ci": 1.0,
+          "outcome_sd": 0.03328752754933215
+        }
+      },
+      "run_value_per_100": {
+        "cohens_d": 0.551144687094655,
+        "approx_rr_point": 1.651265007291566,
+        "approx_rr_ci": 1.2565643088580982,
+        "e_value_point": 2.68828531423548,
+        "e_value_ci": 1.8243578923353438,
+        "outcome_sd": 1.2172302419554197,
+        "based_on": "did",
+        "aipw": {
+          "cohens_d": 0.5250113433238959,
+          "approx_rr_point": 1.612458966810433,
+          "approx_rr_ci": 1.2939669986113715,
+          "e_value_point": 2.6062219933096764,
+          "e_value_ci": 1.9107194569639505,
+          "outcome_sd": 1.2172302419554197
+        }
+      }
+    },
+    "summary": {
+      "pre_trend_passed": true,
+      "placebo_date_passed": true,
+      "negative_control_passed": false,
+      "all_refutations_passed": false
+    }
+  },
+  "interpretation": {
+    "whiff_rate_verdict": "indistinguishable_from_null",
+    "run_value_per_100_verdict": "statistically_significant",
+    "all_refutations_passed": false,
+    "summary": "The estimated whiff-rate ATT is statistically indistinguishable from null (DiD +0.0028, p=0.6038; AIPW +0.0072, p=0.0671). Run value per 100 pitches also shifts significantly (DiD -0.671, p=0.0003; AIPW -0.639, p=0.0000; negative favors pitcher). Caution: one or more falsification checks did not pass (negative-control), weakening causal identification.",
+    "caveats": [
+      "Observational quasi-experiment: pitchers self-select into pitch-design changes based on unmeasured coaching, biomechanics, or health factors.",
+      "Matched sample size (79 treated, 79 control pairs) limits power to detect small (<1 pp) whiff-rate or run-value shifts.",
+      "Any common 2025-to-2026 league-wide shift (including 2026 Statcast/ABS alignment) is absorbed by the period fixed effect, assuming symmetric impact across matched groups."
+    ]
+  },
+  "config_path": "config/cloud_pinned_2026_09_22.json",
+  "database_path": "database/mlb_pitch_analytics.duckdb"
+}

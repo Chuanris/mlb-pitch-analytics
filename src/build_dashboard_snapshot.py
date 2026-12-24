@@ -21,6 +21,10 @@ MODEL_EVALUATION_QUERY_ID = "model_evaluation"
 MODEL_CALIBRATION_QUERY_ID = "model_calibration"
 MODEL_LEADERBOARD_QUERY_ID = "model_leaderboard"
 PITCH_PREDICTIONS_QUERY_ID = "pitch_model_predictions"
+MODEL_DIAGNOSTICS_QUERY_ID = "model_diagnostics"
+STUFF_LOCATION_QUERY_ID = "stuff_location_leaderboard"
+POLICY_BACKTEST_QUERY_ID = "policy_backtest"
+CAUSAL_STUDY_QUERY_ID = "causal_study"
 FANTASY_RADAR_QUERY_ID = "fantasy_pitcher_radar"
 STREAM_PLANNER_QUERY_ID = "matchup_stream_planner"
 
@@ -55,6 +59,15 @@ MODEL_LABELS = {
     "hist_gradient_boosting_tuned_pitch_type_matchup": "Tuned rolling + pitch type + matchup",
     "hist_gradient_boosting_tuned_pitch_type_matchup_platt_calibrated": "Calibrated tuned champion",
     "hist_gradient_boosting_rolling_form_pitch_type_matchup_platt_calibrated": "Calibrated combined champion",
+    "hist_gradient_boosting_physics": "Physics HGB",
+    "hist_gradient_boosting_physics_eb_rolling": "Physics + EB rolling HGB",
+    "hist_gradient_boosting_physics_eb_rolling_platt_calibrated": "Calibrated Physics HGB (Platt)",
+    "hist_gradient_boosting_physics_eb_rolling_beta_calibrated": "Calibrated Physics HGB (Beta)",
+    "hist_gradient_boosting_physics_eb_rolling_isotonic_calibrated": "Calibrated Physics HGB (Isotonic)",
+    "lightgbm_physics_eb_rolling": "LightGBM physics + EB",
+    "lightgbm_physics_eb_rolling_platt_calibrated": "Calibrated LightGBM (Platt)",
+    "lightgbm_physics_eb_rolling_beta_calibrated": "Calibrated LightGBM (Beta)",
+    "lightgbm_physics_eb_rolling_isotonic_calibrated": "Calibrated LightGBM (Isotonic)",
 }
 
 PITCH_SUMMARY_SQL = """
@@ -238,16 +251,20 @@ def model_evaluation_rows(outputs_dir: Path, matchup_coverage: dict[str, float])
         baseline_loss = manifest["metrics"]["smoothed_group_baseline"]["test"]["log_loss"]
         champion = manifest["champion"]
         champion_base_model = manifest.get("champion_base_model", champion)
-        calibration_accepted = bool(manifest.get("probability_calibration", {}).get("accepted", False))
+        cal_block = manifest.get("probability_calibration", {})
+        calibration_accepted = bool(cal_block.get("accepted", False))
+        calibration_method = str(cal_block.get("selected_method") or cal_block.get("method") or "none")
         shortlist = {
             "smoothed_group_baseline",
             "hist_gradient_boosting_base",
             "hist_gradient_boosting_rolling_form",
             "hist_gradient_boosting_rolling_form_pitch_type",
-            "hist_gradient_boosting_rolling_form_recent",
-            "hist_gradient_boosting_rolling_form_recent_pitch_type",
             "hist_gradient_boosting_tuned_pitch_type",
             "hist_gradient_boosting_tuned_pitch_type_matchup",
+            "hist_gradient_boosting_physics",
+            "hist_gradient_boosting_physics_eb_rolling",
+            "lightgbm_physics_eb_rolling",
+            champion_base_model,
             champion,
         }
         for model_name, split_metrics in manifest["metrics"].items():
@@ -268,6 +285,7 @@ def model_evaluation_rows(outputs_dir: Path, matchup_coverage: dict[str, float])
                     "is_champion": model_name == champion,
                     "is_champion_base": model_name == champion_base_model,
                     "probability_calibration_accepted": calibration_accepted,
+                    "calibration_method": calibration_method,
                     "is_shortlist": model_name in shortlist,
                     "test_rows": metrics["rows"],
                     "observed_rate": metrics[observed_key],
@@ -336,6 +354,297 @@ def model_calibration_rows(outputs_dir: Path) -> list[dict]:
     return sorted(rows, key=lambda row: (row["series"], row["predicted_rate"]))
 
 
+SHAP_GROUP_LABELS = {
+    "location": "Location",
+    "prior_form": "Prior Form",
+    "stuff": "Stuff & Physics",
+    "context": "Context",
+    "sequencing": "Sequencing",
+}
+
+
+def model_diagnostics_rows(outputs_dir: Path) -> list[dict]:
+    path = outputs_dir / "models" / "model_diagnostics.json"
+    if not path.is_file():
+        return []
+    raw = load_json(path)
+    rows: list[dict] = []
+
+    shap_block = raw.get("shap_feature_groups", {})
+    for target_key, target_label in (("whiff", "Whiff"), ("hard_hit", "Hard hit")):
+        target_shap = shap_block.get(target_key, {})
+        groups = target_shap.get("groups", {})
+        for group_key, stats in groups.items():
+            rows.append(
+                {
+                    "record_type": "shap_group",
+                    "target_key": target_key,
+                    "target": target_label,
+                    "group_key": group_key,
+                    "group_label": SHAP_GROUP_LABELS.get(group_key, group_key.replace("_", " ").title()),
+                    "mean_abs_shap": round(float(stats["mean_abs_shap"]), 4),
+                    "shap_share_pct": round(float(stats["share"]) * 100.0, 2),
+                    "feature_count": int(stats["feature_count"]),
+                    "permutation_log_loss_delta": round(float(stats.get("permutation_log_loss_delta", 0.0)), 5),
+                }
+            )
+
+    drift_summary = raw.get("feature_drift", {}).get("summary", {})
+    if drift_summary:
+        max_psi = float(drift_summary.get("max_psi", 0.0))
+        status = "Stable" if max_psi < 0.10 else ("Moderate shift" if max_psi < 0.20 else "High drift")
+        rows.append(
+            {
+                "record_type": "drift_overview",
+                "target_key": "all",
+                "target": "All tracked pitches",
+                "max_psi": round(max_psi, 4),
+                "max_psi_feature": drift_summary.get("max_psi_feature"),
+                "max_psi_transition": drift_summary.get("max_psi_transition"),
+                "high_psi_count": len(drift_summary.get("high_psi_features", [])),
+                "drift_status": status,
+            }
+        )
+
+    slice_block = raw.get("slice_metrics", {})
+    for target_key, target_label in (("whiff", "Whiff"), ("hard_hit", "Hard hit")):
+        target_slices = slice_block.get(target_key, {})
+        for slice_type in ("pitch_family", "count_state", "cold_start_tier"):
+            entries = target_slices.get(slice_type, {})
+            if not isinstance(entries, dict):
+                continue
+            for slice_value, metrics in entries.items():
+                rows.append(
+                    {
+                        "record_type": "slice_error",
+                        "target_key": target_key,
+                        "target": target_label,
+                        "slice_type": slice_type,
+                        "slice_value": str(slice_value),
+                        "rows": int(metrics["rows"]),
+                        "observed_rate": round(float(metrics["observed_rate"]), 4),
+                        "predicted_rate": round(float(metrics["predicted_rate"]), 4),
+                        "log_loss": round(float(metrics["log_loss"]), 5),
+                        "roc_auc": round(float(metrics["roc_auc"]), 4),
+                        "ece": round(float(metrics["ece"]), 4),
+                    }
+                )
+    return rows
+
+
+def stuff_location_leaderboard_rows(outputs_dir: Path, top_n: int = 50) -> list[dict]:
+    path = outputs_dir / "predictions" / "stuff_location_leaderboard.csv"
+    if not path.is_file():
+        return []
+    frame = pd.read_csv(path, dtype={"pitcher_id": "Int64"}).sort_values("rank").head(top_n)
+    for col in (
+        "stuff_plus",
+        "location_plus",
+        "pitching_plus",
+        "expected_run_value_per_100",
+        "observed_run_value_per_100",
+    ):
+        if col in frame.columns:
+            frame[col] = frame[col].round(2)
+    return dataframe_rows(frame)
+
+
+POLICY_LABELS = {
+    "naive_observed_k": "Naive observed K",
+    "heuristic_stream_score": "Heuristic stream score",
+    "model_k_forecast": "Model K forecast (GBDT Poisson)",
+    "learned_ridge_policy": "Learned Ridge streaming policy",
+}
+
+DRAFT_VARIANT_LABELS = {
+    "original_weights": "Current Draft Board (40/25/20/15)",
+    "stability_weighted_observed": "Stability-weighted observed",
+    "oof_model_enhanced": "2025 OOF model-enhanced",
+}
+
+
+def policy_backtest_rows(outputs_dir: Path) -> list[dict]:
+    path = outputs_dir / "models" / "policy_backtest.json"
+    if not path.is_file():
+        return []
+    raw = load_json(path)
+    rows: list[dict] = []
+
+    streaming = raw.get("streaming_policy_backtest", {})
+    by_k = streaming.get("by_k", {})
+    for k_str in ("3", "5", "10"):
+        k_block = by_k.get(k_str)
+        if not isinstance(k_block, dict):
+            continue
+        for policy_key, policy_data in k_block.get("policies", {}).items():
+            means = policy_data.get("realized_means", {})
+            vs_naive = policy_data.get("bootstrap", {}).get("vs_naive_observed_k", {})
+            k_boot = vs_naive.get("strikeouts", {})
+            rv_boot = vs_naive.get("run_value_per_100", {})
+            rows.append(
+                {
+                    "record_type": "streaming",
+                    "k": int(k_str),
+                    "policy": policy_key,
+                    "policy_label": POLICY_LABELS.get(policy_key, policy_key),
+                    "selected_starts": int(policy_data.get("selected_starts", 0)),
+                    "weeks_covered": int(policy_data.get("weeks_covered", 0)),
+                    "mean_strikeouts": round(float(means.get("strikeouts", 0.0)), 2),
+                    "mean_k_minus_bb_rate": round(float(means.get("k_minus_bb_rate", 0.0)), 4),
+                    "mean_hard_hit_rate": round(float(means.get("hard_hit_rate_allowed", 0.0)), 4),
+                    "mean_run_value_per_100": round(float(means.get("run_value_per_100", 0.0)), 2),
+                    "k_diff_vs_naive": round(float(k_boot.get("diff", 0.0)), 2),
+                    "k_ci_low": round(float(k_boot.get("ci_low", 0.0)), 2),
+                    "k_ci_high": round(float(k_boot.get("ci_high", 0.0)), 2),
+                    "k_p_value": round(float(k_boot.get("p_value", 1.0)), 3),
+                    "k_significant": bool(k_boot.get("is_significant", False)),
+                    "rv_diff_vs_naive": round(float(rv_boot.get("diff", 0.0)), 2),
+                    "rv_p_value": round(float(rv_boot.get("p_value", 1.0)), 3),
+                }
+            )
+
+    draft_bt = raw.get("draft_board_cross_season_backtest", {})
+    variants = draft_bt.get("variants", {})
+    comps = draft_bt.get("comparisons_vs_original", {})
+    for variant_key, vdata in variants.items():
+        overall = vdata.get("overall", {})
+        comp_skill = overall.get("composite_2026_skill", {})
+        whiff_skill = overall.get("whiff_rate", {})
+        kbb_skill = overall.get("k_minus_bb_rate", {})
+        rv_skill = overall.get("run_value_per_100", {})
+        diff_block = comps.get(variant_key, {}).get("composite_2026_skill", {})
+        rows.append(
+            {
+                "record_type": "draft_board_variant",
+                "variant": variant_key,
+                "variant_label": DRAFT_VARIANT_LABELS.get(variant_key, variant_key),
+                "n_pitchers": int(comp_skill.get("n", 0)),
+                "composite_spearman_rho": round(float(comp_skill.get("spearman_rho", 0.0)), 3),
+                "whiff_spearman_rho": round(float(whiff_skill.get("spearman_rho", 0.0)), 3),
+                "k_minus_bb_spearman_rho": round(float(kbb_skill.get("spearman_rho", 0.0)), 3),
+                "rv100_spearman_rho": round(float(rv_skill.get("spearman_rho", 0.0)), 3),
+                "top_quintile_composite_lift": round(float(comp_skill.get("top_quintile_lift", 0.0)), 3),
+                "diff_vs_original_composite": (
+                    round(float(diff_block["diff"]), 3) if "diff" in diff_block else 0.0
+                ),
+                "p_value_vs_original_composite": (
+                    round(float(diff_block["p_value"]), 3) if "p_value" in diff_block else None
+                ),
+                "is_significant": bool(diff_block.get("is_significant", False)),
+            }
+        )
+
+    for lean_key, ldata in draft_bt.get("lean_cohorts", {}).items():
+        rows.append(
+            {
+                "record_type": "draft_board_lean",
+                "lean": lean_key,
+                "count": int(ldata.get("count", 0)),
+                "mean_yoy_whiff_change_pp": round(float(ldata.get("mean_yoy_whiff_change_pp", 0.0)), 2),
+                "mean_yoy_k_minus_bb_change_pp": round(float(ldata.get("mean_yoy_k_minus_bb_change_pp", 0.0)), 2),
+                "mean_yoy_run_value_per_100_change": round(float(ldata.get("mean_yoy_run_value_per_100_change", 0.0)), 2),
+                "mean_2026_composite_skill": round(float(ldata.get("mean_2026_composite_skill", 0.0)), 3),
+            }
+        )
+    return rows
+
+
+CAUSAL_ESTIMATOR_LABELS = {
+    "did": "Matched TWFE DiD",
+    "did_velocity_controlled": "Velocity-controlled DiD",
+    "aipw": "Cross-fitted DR AIPW",
+}
+
+
+def causal_study_rows(outputs_dir: Path) -> list[dict]:
+    path = outputs_dir / "models" / "causal_study.json"
+    if not path.is_file():
+        return []
+    raw = load_json(path)
+    rows: list[dict] = []
+
+    counts = raw.get("sample_counts", {})
+    balance = raw.get("covariate_balance", {})
+    estimators = raw.get("estimators", {})
+    refutations = raw.get("refutations", {})
+    sensitivity = refutations.get("sensitivity", {})
+    interp = raw.get("interpretation", {})
+
+    for outcome_key, outcome_label in (
+        ("whiff_rate", "Whiff rate"),
+        ("run_value_per_100", "Run value / 100 pitches"),
+    ):
+        oblock = estimators.get(outcome_key, {})
+        sens = sensitivity.get(outcome_key, {})
+        verdict = interp.get(f"{outcome_key}_verdict", "unknown")
+        for est_key in ("did", "did_velocity_controlled", "aipw"):
+            eblock = oblock.get(est_key)
+            if not isinstance(eblock, dict):
+                continue
+            rows.append(
+                {
+                    "record_type": "estimator",
+                    "outcome": outcome_key,
+                    "outcome_label": outcome_label,
+                    "direction": oblock.get("direction"),
+                    "estimator": est_key,
+                    "estimator_label": CAUSAL_ESTIMATOR_LABELS.get(est_key, est_key),
+                    "att": round(float(eblock["att"]), 4),
+                    "se": round(float(eblock["se"]), 4),
+                    "ci_low": round(float(eblock["ci_low"]), 4),
+                    "ci_high": round(float(eblock["ci_high"]), 4),
+                    "p_value": round(float(eblock["p_value"]), 4),
+                    "n_treated": int(eblock.get("n_treated", 0)),
+                    "n_control": int(eblock.get("n_control", 0)),
+                    "verdict": verdict,
+                    "e_value_point": round(float(sens.get("e_value_point", 1.0)), 2),
+                    "e_value_ci": round(float(sens.get("e_value_ci", 1.0)), 2),
+                    "matched_pairs": int(counts.get("matched_pairs", 0)),
+                    "max_abs_smd_before": round(float(balance.get("max_abs_smd_before", 0.0)), 3),
+                    "max_abs_smd_after": round(float(balance.get("max_abs_smd_after", 0.0)), 3),
+                }
+            )
+
+    ref_summary = refutations.get("summary", {})
+    pre_trend = refutations.get("pre_trend", {})
+    placebo = refutations.get("placebo_date", {})
+    neg_ctrl = refutations.get("negative_control", {})
+    ref_specs = [
+        (
+            "pre_trend",
+            "Pre-trend (2025 H1 vs H2)",
+            bool(ref_summary.get("pre_trend_passed", False)),
+            f"Whiff p={pre_trend.get('whiff_rate', {}).get('p_value', 1.0):.3f}; RV/100 p={pre_trend.get('run_value_per_100', {}).get('p_value', 1.0):.3f}",
+        ),
+        (
+            "placebo_date",
+            "Placebo date (2025-05-15)",
+            bool(ref_summary.get("placebo_date_passed", False)),
+            f"Whiff p={placebo.get('whiff_rate', {}).get('p_value', 1.0):.3f}; RV/100 p={placebo.get('run_value_per_100', {}).get('p_value', 1.0):.3f}",
+        ),
+        (
+            "negative_control",
+            "Negative control (release kinematics)",
+            bool(ref_summary.get("negative_control_passed", False)),
+            f"Extension p={neg_ctrl.get('release_extension', {}).get('p_value', 1.0):.3f}; FB release_z p={neg_ctrl.get('fb_release_pos_z', {}).get('p_value', 1.0):.3f}",
+        ),
+    ]
+    for check_key, check_label, passed, detail in ref_specs:
+        rows.append(
+            {
+                "record_type": "refutation",
+                "check_key": check_key,
+                "check_label": check_label,
+                "passed": passed,
+                "status_label": "PASS (null)" if passed else "FAIL (non-null)",
+                "detail": detail,
+                "all_refutations_passed": bool(ref_summary.get("all_refutations_passed", False)),
+                "summary_note": interp.get("summary", ""),
+            }
+        )
+    return rows
+
+
 def merge_existing_snapshot(
     new_snapshot: dict,
     existing_snapshot: dict | None,
@@ -390,7 +699,7 @@ def starter_forecast_queries(
                     {
                         "label": "Next-start strikeouts",
                         "definition": label,
-                        "formula": "recent_starts = (K in last 5 starts + 3 * training mean K per start) / (prior start count + 3). Alternative baselines: training league mean; projected BF * smoothed K rate * opponent adjustment. MAE = mean(abs(predicted K - actual K)).",
+                        "formula": "Champion: gbdt_poisson_k (LightGBM Poisson regression with pregame workload, matchup, park, velocity, and expected-whiff/hard-hit pitch-model features) paired with adaptive NegBin conformal prediction intervals targeting 80% coverage. Baselines: training league mean, recent_starts shrinkage, workload_opponent, and ridge_k. MAE = mean(abs(predicted K - actual K)).",
                         "componentIds": [component],
                         "sourceLineage": [{"files": [f"outputs/forecast/{filename}", "outputs/forecast/model_manifest.json"]}],
                     }
@@ -447,14 +756,14 @@ def hitter_queries(
             'filters': manifest.get('caveats', []) + ['5x5 categories; daily lineup changes. No fantasy ownership feed.'],
             'metricDefinitions': [{'label': label, 'componentIds': components,
                 'definition': 'Official R, HR, RBI, SB, H and AB through the completed Statcast cutoff; tracked quality has its own denominators.',
-                'formula': 'Default pace = season count/PA (H/AB for AVG). Optional pace = (last30 count + 100 * prior)/(last30 PA or AB + 100); prior=(pre-window season count + 200*league rate)/(pre-window season PA or AB+200). Planned PA = selected unstarted games * last14 current-team PA/team game (max 5). The player row schedule_json contains the joined reviewed team schedule. AVG impact = planned H - target AVG * planned AB. Smoothing constants are heuristics, not validated stabilization thresholds.',
+                'formula': 'Default pace = season count/PA (H/AB for AVG). Empirical Bayes pace learns category-specific prior strength (prior_n) via Method of Moments on pre-window rates and tunes recent-30-day weight on earlier chronological validation windows; categories adopt EB shrinkage only when validation MAE beats naive season pace (otherwise falling back to naive season pace). Planned PA = selected unstarted games * last14 current-team PA/team game (max 5). The player row schedule_json contains the joined reviewed team schedule. AVG impact = planned H - target AVG * planned AB.',
                 'sourceLineage': [{'files': [f'outputs/hitters/{filename}']}]}]}}
         if key == 'hitter_validation':
             result[key]['source']['files'].append('outputs/hitters/evaluation_manifest.json')
             result[key]['source']['tables'] = []
             result[key]['source']['metricDefinitions'][0].update(
-                definition='Three chronological weeks; candidate membership is based only on prior statistics. Results are conditional on observed future playing time.',
-                formula='MAE = mean(abs(prior rate * actual future PA or AB - observed next-week count)). Eligibility uses season PA >=100 and recent30 PA >=30 at each origin; zero-future-PA players are excluded from this conditional diagnostic. No end-to-end lineup or waiver benefit is established.')
+                definition='Three chronological holdout weeks evaluated after tuning Method-of-Moments EB prior_n and recent weight on earlier validation windows. Results are conditional on observed future playing time.',
+                formula='MAE = mean(abs(prior rate * actual future PA or AB - observed next-week count)). Categories adopt Empirical Bayes shrinkage only when earlier chronological validation MAE improves over naive season pace; otherwise naive season pace is retained. Eligibility uses season PA >=100 and recent30 PA >=30 at each origin; zero-future-PA players are excluded.')
     return result
 
 
@@ -509,6 +818,10 @@ def build_snapshot(
     calibration_rows = model_calibration_rows(outputs_dir) if mode == "full" else []
     leaderboard_rows = prediction_leaderboard_rows(outputs_dir) if mode == "full" else []
     prediction_rows = latest_pitch_prediction_rows(outputs_dir) if mode == "full" else []
+    diagnostics_rows = model_diagnostics_rows(outputs_dir) if mode == "full" else []
+    stuff_location_rows = stuff_location_leaderboard_rows(outputs_dir, top_n=50) if mode == "full" else []
+    policy_rows = policy_backtest_rows(outputs_dir) if mode == "full" else []
+    causal_rows = causal_study_rows(outputs_dir) if mode == "full" else []
     fantasy_rows = fantasy_pitcher_radar_rows(outputs_dir) if mode == "full" else []
     stream_planner_rows = (
         []
@@ -613,7 +926,7 @@ def build_snapshot(
                     "filters": [
                         "Ten equal-width predicted-probability bins; empty bins are omitted.",
                         "The diagonal reference is a computed identity line where predicted rate equals observed rate.",
-                        "Whiff Platt calibration is fitted on validation only and evaluated on untouched test.",
+                        "Probability calibration (Platt/Beta/Isotonic) is fitted and selected on the chronological validation tail only, then evaluated on untouched test.",
                     ],
                     "metricDefinitions": [
                         {
@@ -679,9 +992,102 @@ def build_snapshot(
                         {
                             "label": "Pitch event probability",
                             "definition": "Champion-model probability for the target-specific eligible event.",
-                            "formula": "calibrated whiff champion or validation-selected hard-hit champion predict_proba",
+                            "formula": "calibrated LightGBM whiff (Platt) or hard-hit (Beta) champion predict_proba",
                             "componentIds": ["latest-pitch-predictions"],
                             "sourceLineage": [{"files": ["outputs/predictions/whiff_test_predictions.parquet", "outputs/predictions/hard_hit_test_predictions.parquet"]}],
+                        }
+                    ],
+                },
+            },
+            MODEL_DIAGNOSTICS_QUERY_ID: {
+                "rows": diagnostics_rows,
+                "source": {
+                    "label": "SHAP feature-group attribution, subgroup slice errors, and covariate drift audit",
+                    "tables": ["gold.training_pitch_whiff", "gold.training_pitch_hard_hit"],
+                    "files": ["outputs/models/model_diagnostics.json", "evidence/ds-evaluation/model_diagnostics.json"],
+                    "filters": [
+                        "TreeSHAP attributions computed on 10,000-pitch seeded untouched-test samples per target.",
+                        "Feature groups partition every model feature into Location, Prior Form, Stuff & Physics, Context, and Sequencing.",
+                        "Covariate drift monitors Population Stability Index (PSI) across 2025 training to 2026 test/recent windows; PSI < 0.10 indicates stable distributions.",
+                    ],
+                    "metricDefinitions": [
+                        {
+                            "label": "SHAP group share",
+                            "definition": "Share of total mean absolute TreeSHAP value attributed to each semantic feature group on the untouched test sample.",
+                            "formula": "100 * SUM_group(mean(|SHAP_j|)) / SUM_all(mean(|SHAP_j|))",
+                            "componentIds": ["model-shap-groups", "model-drift-badge"],
+                            "sourceLineage": [{"files": ["outputs/models/model_diagnostics.json"]}],
+                        },
+                        {
+                            "label": "Population Stability Index (PSI)",
+                            "definition": "Symmetric divergence measuring feature distribution shift between 2025 training and 2026 test/recent windows.",
+                            "formula": "SUM((actual_share - expected_share) * ln(actual_share / expected_share))",
+                            "componentIds": ["model-drift-badge"],
+                            "sourceLineage": [{"files": ["outputs/models/model_diagnostics.json"]}],
+                        },
+                    ],
+                },
+            },
+            STUFF_LOCATION_QUERY_ID: {
+                "rows": stuff_location_rows,
+                "reportingField": "last_game_date",
+                "source": {
+                    "label": "Stuff+, Location+, and Pitching+ expected run-value leaderboard (top 50 qualified)",
+                    "tables": ["gold.training_pitch_run_value"],
+                    "files": ["outputs/predictions/stuff_location_leaderboard.csv", "outputs/models/run_value_model_metrics.json"],
+                    "filters": [
+                        "Untouched chronological test window; league mean = 100 and +10 points = 1 standard deviation better than league average (lower expected run value).",
+                        "Stuff+ uses release/trajectory physics only; Location+ uses plate-location and count features; Pitching+ combines both.",
+                    ],
+                    "metricDefinitions": [
+                        {
+                            "label": "Stuff+ / Location+ / Pitching+",
+                            "definition": "Standardized expected run-value grades on a 100-mean scale where higher values indicate stronger run prevention.",
+                            "formula": "100 + 10 * (-(predicted_delta_run_exp - mean_train) / sd_train)",
+                            "componentIds": ["stuff-location-table"],
+                            "sourceLineage": [{"files": ["outputs/predictions/stuff_location_leaderboard.csv", "outputs/models/run_value_model_metrics.json"]}],
+                        }
+                    ],
+                },
+            },
+            POLICY_BACKTEST_QUERY_ID: {
+                "rows": policy_rows,
+                "source": {
+                    "label": "Offline streaming policy backtest and 2025-to-2026 Draft Board validation",
+                    "tables": ["silver.fact_pitch"],
+                    "files": ["outputs/models/policy_backtest.json", "evidence/ds-evaluation/policy_backtest.json"],
+                    "filters": [
+                        "Streaming backtest evaluates weekly top-K non-ace picks (K=3, 5, 10) across 13 untouched 2026 test weeks with 1,000-draw week-clustered bootstrap CIs.",
+                        "Draft Board validation scores 2025 skill boards against realized 2026 outcomes (n=321 qualified pitchers) using out-of-fold 2025 model predictions.",
+                    ],
+                    "metricDefinitions": [
+                        {
+                            "label": "Offline policy lift",
+                            "definition": "Realized weekly strikeout and run-value outcomes of candidate streaming policies versus naive observed-K selection.",
+                            "formula": "Mean realized strikeouts and run value per 100 pitches across selected weekly starts; 95% CIs via week-clustered bootstrap",
+                            "componentIds": ["policy-causal-summary"],
+                            "sourceLineage": [{"files": ["outputs/models/policy_backtest.json"]}],
+                        }
+                    ],
+                },
+            },
+            CAUSAL_STUDY_QUERY_ID: {
+                "rows": causal_rows,
+                "source": {
+                    "label": "Quasi-experimental causal study of pitch-arsenal additions (2025 to 2026)",
+                    "tables": ["silver.fact_pitch"],
+                    "files": ["outputs/models/causal_study.json", "evidence/ds-evaluation/causal_study.json"],
+                    "filters": [
+                        "Matched 1:1 Mahalanobis + propensity-caliper panel (79 treated, 79 control; max |SMD| reduced from 0.436 to 0.057).",
+                        "Evaluates Matched TWFE DiD, velocity-controlled DiD, and 5-fold cross-fitted Doubly Robust AIPW with pre-trend, placebo-date, negative-control, and E-value checks.",
+                    ],
+                    "metricDefinitions": [
+                        {
+                            "label": "Average Treatment Effect on the Treated (ATT)",
+                            "definition": "Estimated 2025-to-2026 shift in whiff rate or run value per 100 pitches among pitchers who added a qualifying new pitch type.",
+                            "formula": "TWFE DiD (pitcher-clustered SE) and cross-fitted DR AIPW (influence-function SE); negative-control kinematics check flags arm-slot confounding",
+                            "componentIds": ["policy-causal-summary"],
+                            "sourceLineage": [{"files": ["outputs/models/causal_study.json"]}],
                         }
                     ],
                 },
@@ -866,6 +1272,10 @@ def main(argv: list[str] | None = None) -> None:
         f"; {len(snapshot['queries'][MODEL_CALIBRATION_QUERY_ID]['rows']):,} calibration rows"
         f"; {len(snapshot['queries'][MODEL_LEADERBOARD_QUERY_ID]['rows']):,} leaderboard rows"
         f"; {len(snapshot['queries'][PITCH_PREDICTIONS_QUERY_ID]['rows']):,} latest prediction rows"
+        f"; {len(snapshot['queries'][MODEL_DIAGNOSTICS_QUERY_ID]['rows']):,} diagnostics rows"
+        f"; {len(snapshot['queries'][STUFF_LOCATION_QUERY_ID]['rows']):,} stuff/location rows"
+        f"; {len(snapshot['queries'][POLICY_BACKTEST_QUERY_ID]['rows']):,} policy rows"
+        f"; {len(snapshot['queries'][CAUSAL_STUDY_QUERY_ID]['rows']):,} causal rows"
         f"; {len(snapshot['queries'][FANTASY_RADAR_QUERY_ID]['rows']):,} fantasy radar rows"
         f"; {len(snapshot['queries'][STREAM_PLANNER_QUERY_ID]['rows']):,} stream planner rows"
     )

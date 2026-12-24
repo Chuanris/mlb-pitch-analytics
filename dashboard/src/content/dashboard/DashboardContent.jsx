@@ -194,6 +194,55 @@ const streamPlannerColumns = [
   { field: "probable_status_display", label: "Starter status" },
 ];
 
+const shapGroupChart = {
+  type: "bar",
+  x: "group_label",
+  y: "whiff_share_pct",
+  fields: ["whiff_share_pct", "hard_hit_share_pct"],
+  showXAxisLabel: false,
+  yLabel: "SHAP attribution share (%)",
+  startAtZero: true,
+};
+
+const sliceErrorColumns = [
+  { field: "target_display", label: "Target" },
+  { field: "slice_display", label: "Slice" },
+  { field: "rows", label: "Rows" },
+  { field: "log_loss_display", label: "Log loss" },
+  { field: "auc_display", label: "ROC-AUC" },
+  { field: "ece_display", label: "ECE" },
+];
+
+const stuffLocationColumns = [
+  { field: "rank", label: "Rank" },
+  { field: "pitcher_name", label: "Pitcher", presentation: "identity", secondaryField: "team" },
+  { field: "pitcher_throws", label: "Throws" },
+  { field: "pitches", label: "Pitches" },
+  { field: "stuff_plus_display", label: "Stuff+" },
+  { field: "location_plus_display", label: "Location+" },
+  { field: "pitching_plus_display", label: "Pitching+" },
+  { field: "expected_rv_display", label: "xRV/100" },
+  { field: "observed_rv_display", label: "Obs RV/100" },
+];
+
+const starterForecastEvalColumns = [
+  { field: "model_display", label: "Model" },
+  { field: "mae_display", label: "MAE" },
+  { field: "rmse_display", label: "RMSE" },
+  { field: "crps_display", label: "CRPS" },
+  { field: "coverage_display", label: "80% cov" },
+  { field: "width_display", label: "Width" },
+  { field: "delta_display", label: "vs Recent" },
+];
+
+const policyCausalColumns = [
+  { field: "study_display", label: "Study" },
+  { field: "method_display", label: "Evaluation / estimator" },
+  { field: "estimate_display", label: "Estimate" },
+  { field: "check_display", label: "Uncertainty / check" },
+  { field: "verdict_display", label: "Verdict" },
+];
+
 const streamWeatherRisks = new Set(["Elevated rain risk", "Roof decision", "Weather watch"]);
 const playerPoolStorageKey = "mlb-fantasy-player-pool-v1";
 const languageStorageKey = "mlb-dashboard-language-v1";
@@ -219,6 +268,9 @@ const workspaceSectionIds = {
   models: new Set([
     "dashboard:model-status",
     "dashboard:model-diagnostics",
+    "dashboard:model-shap-drift",
+    "dashboard:model-stuff-location",
+    "dashboard:model-policy-causal",
     "dashboard:model-leaderboard",
     "dashboard:latest-predictions",
   ]),
@@ -378,6 +430,11 @@ export function DashboardContent() {
   const calibrationSourceRows = useMemo(() => reviewedRows("model_calibration"), [reviewedRows]);
   const leaderboardSourceRows = useMemo(() => reviewedRows("model_leaderboard"), [reviewedRows]);
   const predictionSourceRows = useMemo(() => reviewedRows("pitch_model_predictions"), [reviewedRows]);
+  const diagnosticsSourceRows = useMemo(() => reviewedRows("model_diagnostics"), [reviewedRows]);
+  const stuffLocationSourceRows = useMemo(() => reviewedRows("stuff_location_leaderboard"), [reviewedRows]);
+  const starterEvalSourceRows = useMemo(() => reviewedRows("starter_forecast_evaluation"), [reviewedRows]);
+  const policySourceRows = useMemo(() => reviewedRows("policy_backtest"), [reviewedRows]);
+  const causalSourceRows = useMemo(() => reviewedRows("causal_study"), [reviewedRows]);
   const fantasySourceRows = useMemo(() => reviewedRows("fantasy_pitcher_radar"), [reviewedRows]);
   const streamSourceRows = useMemo(() => reviewedRows("matchup_stream_planner"), [reviewedRows]);
   const t = (value) => translateDashboard(language, value);
@@ -445,10 +502,12 @@ export function DashboardContent() {
     const whiffChampion = modelSourceRows.find((row) => row.target_key === "whiff" && row.is_champion);
     const whiffRawChampion = modelSourceRows.find((row) => row.target_key === "whiff" && row.is_champion_base);
     const hardHitChampion = modelSourceRows.find((row) => row.target_key === "hard_hit" && row.is_champion);
+    const hardHitRawChampion = modelSourceRows.find((row) => row.target_key === "hard_hit" && row.is_champion_base);
     return {
       whiffChampion,
       whiffRawChampion,
       hardHitChampion,
+      hardHitRawChampion,
       testRange: whiffChampion?.test_start && whiffChampion?.test_end
         ? `${whiffChampion.test_start} – ${whiffChampion.test_end}` : "the reviewed test window",
       liftRows: modelSourceRows.filter((row) => row.is_shortlist).map((row) => ({
@@ -459,6 +518,149 @@ export function DashboardContent() {
       })),
     };
   }, [modelSourceRows, language]);
+
+  const dsDiagnostics = useMemo(() => {
+    const shapRowsRaw = diagnosticsSourceRows.filter((row) => row.record_type === "shap_group");
+    const driftOverview = diagnosticsSourceRows.find((row) => row.record_type === "drift_overview") || null;
+    const sliceRowsRaw = diagnosticsSourceRows.filter((row) => row.record_type === "slice_error");
+
+    const groupOrder = ["location", "prior_form", "stuff", "context", "sequencing"];
+    const shapByGroup = new Map();
+    shapRowsRaw.forEach((row) => {
+      const key = row.group_key;
+      if (!shapByGroup.has(key)) {
+        shapByGroup.set(key, {
+          group_key: key,
+          group_label: t(row.group_label),
+          whiff_share_pct: 0,
+          hard_hit_share_pct: 0,
+        });
+      }
+      const entry = shapByGroup.get(key);
+      if (row.target_key === "whiff") entry.whiff_share_pct = Number(row.shap_share_pct || 0);
+      else if (row.target_key === "hard_hit") entry.hard_hit_share_pct = Number(row.shap_share_pct || 0);
+    });
+    const shapChartRows = groupOrder
+      .map((key) => shapByGroup.get(key))
+      .filter(Boolean);
+
+    const sliceRows = sliceRowsRaw.map((row) => ({
+      ...row,
+      target_display: t(row.target),
+      slice_display: `${row.slice_type === "pitch_family" ? t("Pitch family") : row.slice_type === "count_state" ? t("Count state") : "Cold start"} · ${row.slice_value}`,
+      log_loss_display: formatDecimal(row.log_loss, 4),
+      auc_display: formatDecimal(row.roc_auc, 3),
+      ece_display: formatDecimal(row.ece, 4),
+    }));
+
+    const stuffLocationRows = stuffLocationSourceRows.map((row) => ({
+      ...row,
+      stuff_plus_display: hasNumber(row.stuff_plus) ? Number(row.stuff_plus).toFixed(1) : "—",
+      location_plus_display: hasNumber(row.location_plus) ? Number(row.location_plus).toFixed(1) : "—",
+      pitching_plus_display: hasNumber(row.pitching_plus) ? Number(row.pitching_plus).toFixed(1) : "—",
+      expected_rv_display: hasNumber(row.expected_run_value_per_100)
+        ? `${Number(row.expected_run_value_per_100) >= 0 ? "+" : ""}${Number(row.expected_run_value_per_100).toFixed(2)}`
+        : "—",
+      observed_rv_display: hasNumber(row.observed_run_value_per_100)
+        ? `${Number(row.observed_run_value_per_100) >= 0 ? "+" : ""}${Number(row.observed_run_value_per_100).toFixed(2)}`
+        : "—",
+    }));
+
+    const starterEvalRows = [...starterEvalSourceRows]
+      .sort((a, b) => Number(a.mae ?? 99) - Number(b.mae ?? 99))
+      .map((row) => ({
+        ...row,
+        model_display: row.is_selected ? `${row.model} ★` : String(row.model || ""),
+        mae_display: formatDecimal(row.mae, 3),
+        rmse_display: formatDecimal(row.rmse, 3),
+        crps_display: hasNumber(row.crps) ? Number(row.crps).toFixed(3) : "—",
+        coverage_display: hasNumber(row.interval_coverage) ? formatRate(Number(row.interval_coverage)) : "—",
+        width_display: hasNumber(row.mean_interval_width) ? Number(row.mean_interval_width).toFixed(2) : "—",
+        delta_display: hasNumber(row.mae_diff_vs_recent_starts)
+          ? `${Number(row.mae_diff_vs_recent_starts) >= 0 ? "+" : ""}${Number(row.mae_diff_vs_recent_starts).toFixed(3)}${row.mae_diff_significant ? "*" : ""}`
+          : "—",
+      }));
+
+    const policyCausalRows = [];
+    policySourceRows
+      .filter((row) => row.record_type === "streaming" && Number(row.k) === 5)
+      .forEach((row) => {
+        const diffSign = Number(row.k_diff_vs_naive) >= 0 ? "+" : "";
+        policyCausalRows.push({
+          study_display: t("Streaming K=5"),
+          method_display: t(row.policy_label),
+          estimate_display: `${Number(row.mean_strikeouts).toFixed(2)} K · RV ${Number(row.mean_run_value_per_100).toFixed(2)}`,
+          check_display: row.policy === "naive_observed_k"
+            ? t("Baseline")
+            : `ΔK ${diffSign}${Number(row.k_diff_vs_naive).toFixed(2)} (p=${Number(row.k_p_value).toFixed(3)})`,
+          verdict_display: row.policy === "naive_observed_k"
+            ? t("Baseline")
+            : (row.k_significant ? t("Champion") : t("Non-significant delta")),
+        });
+      });
+
+    policySourceRows
+      .filter((row) => row.record_type === "draft_board_variant")
+      .forEach((row) => {
+        const isOrig = row.variant === "original_weights";
+        policyCausalRows.push({
+          study_display: t("Draft Board 25→26"),
+          method_display: t(row.variant_label),
+          estimate_display: `ρ=${Number(row.composite_spearman_rho).toFixed(3)} · Q1 +${Number(row.top_quintile_composite_lift).toFixed(2)}σ`,
+          check_display: isOrig
+            ? `n=${row.n_pitchers}`
+            : `Δρ ${Number(row.diff_vs_original_composite) >= 0 ? "+" : ""}${Number(row.diff_vs_original_composite).toFixed(3)} (p=${Number(row.p_value_vs_original_composite).toFixed(3)})`,
+          verdict_display: isOrig ? t("Retained baseline") : t("Non-significant delta"),
+        });
+      });
+
+    causalSourceRows
+      .filter((row) => row.record_type === "estimator")
+      .forEach((row) => {
+        const isWhiff = row.outcome === "whiff_rate";
+        const digits = isWhiff ? 4 : 3;
+        const att = Number(row.att);
+        const lo = Number(row.ci_low);
+        const hi = Number(row.ci_high);
+        policyCausalRows.push({
+          study_display: isWhiff ? t("Causal: Whiff") : t("Causal: RV/100"),
+          method_display: t(row.estimator_label),
+          estimate_display: `${att >= 0 ? "+" : ""}${att.toFixed(digits)} [${lo >= 0 ? "+" : ""}${lo.toFixed(digits)}, ${hi >= 0 ? "+" : ""}${hi.toFixed(digits)}]`,
+          check_display: `p=${Number(row.p_value).toFixed(4)} · E-val ${Number(row.e_value_point).toFixed(2)}`,
+          verdict_display: row.verdict === "statistically_significant"
+            ? t("Significant (caution: neg-control)")
+            : t("Indistinguishable from null"),
+        });
+      });
+
+    causalSourceRows
+      .filter((row) => row.record_type === "refutation")
+      .forEach((row) => {
+        policyCausalRows.push({
+          study_display: t("Causal Refutation"),
+          method_display: t(row.check_label),
+          estimate_display: row.detail,
+          check_display: "α = 0.05",
+          verdict_display: t(row.status_label),
+        });
+      });
+
+    return {
+      shapChartRows,
+      driftOverview,
+      sliceRows,
+      stuffLocationRows,
+      starterEvalRows,
+      policyCausalRows,
+    };
+  }, [
+    diagnosticsSourceRows,
+    stuffLocationSourceRows,
+    starterEvalSourceRows,
+    policySourceRows,
+    causalSourceRows,
+    language,
+  ]);
 
   const predictionAnalysis = useMemo(() => {
     const targetKey = predictionTarget === "Whiff" ? "whiff" : "hard_hit";
@@ -750,32 +952,44 @@ export function DashboardContent() {
   const modelMetrics = [
     {
       id: "whiff-model-champion",
+      queryId: "model_evaluation",
       title: t("Whiff champion"),
       description: language === "zh-TW"
-        ? `經驗證選出的滾動、球種與對戰 HGB，並使用 Platt calibration；${formatRate(modelAnalysis.whiffChampion?.matchup_history_coverage)} 的揮棒具有對戰歷史。`
-        : `Validation-selected rolling, pitch-type, and matchup HGB with Platt calibration. Matchup history is available for ${formatRate(modelAnalysis.whiffChampion?.matchup_history_coverage)} of swings.`,
-      value: t("Calibrated HGB"),
+        ? `經驗證選出的物理特徵與 EB 滾動 ${t(modelAnalysis.whiffChampion?.model_label || "Calibrated LightGBM (Platt)")}；${formatRate(modelAnalysis.whiffChampion?.matchup_history_coverage)} 的揮棒具有對戰歷史。`
+        : `Validation-selected physics + EB rolling ${modelAnalysis.whiffChampion?.model_label || "Calibrated LightGBM (Platt)"}. Matchup history is available for ${formatRate(modelAnalysis.whiffChampion?.matchup_history_coverage)} of swings.`,
+      value: t(modelAnalysis.whiffChampion?.model_label || "Calibrated LightGBM (Platt)"),
       comparison: `Log loss ${formatDecimal(modelAnalysis.whiffChampion?.log_loss)} · AUC ${formatDecimal(modelAnalysis.whiffChampion?.roc_auc)}`,
       sourceRows: modelAnalysis.whiffChampion ? [modelAnalysis.whiffChampion] : [],
     },
     {
       id: "hard-hit-model-champion",
+      queryId: "model_evaluation",
       title: t("Hard-hit champion"),
       description: language === "zh-TW"
-        ? `經驗證選出的滾動與球種 HGB。模型排除對戰特徵；${formatRate(modelAnalysis.hardHitChampion?.matchup_history_coverage)} 的擊球事件具有先前對戰歷史。`
-        : `Validation-selected rolling and pitch-type HGB. Matchup is excluded; prior matchup history exists for ${formatRate(modelAnalysis.hardHitChampion?.matchup_history_coverage)} of batted balls.`,
-      value: t("Pitch-type HGB"),
+        ? `經驗證選出的物理特徵與 EB 滾動 ${t(modelAnalysis.hardHitChampion?.model_label || "Calibrated LightGBM (Beta)")}；${formatRate(modelAnalysis.hardHitChampion?.matchup_history_coverage)} 的擊球事件具有先前對戰歷史。`
+        : `Validation-selected physics + EB rolling ${modelAnalysis.hardHitChampion?.model_label || "Calibrated LightGBM (Beta)"}. Prior matchup history exists for ${formatRate(modelAnalysis.hardHitChampion?.matchup_history_coverage)} of batted balls.`,
+      value: t(modelAnalysis.hardHitChampion?.model_label || "Calibrated LightGBM (Beta)"),
       comparison: `Log loss ${formatDecimal(modelAnalysis.hardHitChampion?.log_loss)} · AUC ${formatDecimal(modelAnalysis.hardHitChampion?.roc_auc)}`,
       sourceRows: modelAnalysis.hardHitChampion ? [modelAnalysis.hardHitChampion] : [],
     },
     {
       id: "whiff-calibration-status",
+      queryId: "model_evaluation",
       title: t("Whiff calibration"),
       description: t("Platt scaling was accepted only after improving both log loss and expected calibration error on the chronological validation tail."),
       value: t(modelAnalysis.whiffChampion?.probability_calibration_accepted ? "Accepted" : "Not promoted"),
       comparison: `Test ECE ${formatDecimal(modelAnalysis.whiffRawChampion?.expected_calibration_error)} → ${formatDecimal(modelAnalysis.whiffChampion?.expected_calibration_error)}`,
       sourceRows: [modelAnalysis.whiffRawChampion, modelAnalysis.whiffChampion].filter(Boolean),
     },
+    ...(dsDiagnostics.driftOverview ? [{
+      id: "model-drift-badge",
+      queryId: "model_diagnostics",
+      title: t("Covariate drift (2025 → 2026)"),
+      description: t("Population Stability Index (PSI) across tracked pitch features between 2025 training and 2026 test/recent windows; PSI < 0.10 indicates stable distributions."),
+      value: t(dsDiagnostics.driftOverview.drift_status),
+      comparison: `max PSI ${formatDecimal(dsDiagnostics.driftOverview.max_psi, 4)} · ${dsDiagnostics.driftOverview.high_psi_count} alerts`,
+      sourceRows: [dsDiagnostics.driftOverview],
+    }] : []),
   ];
 
   const streamMetrics = [
@@ -858,6 +1072,7 @@ export function DashboardContent() {
   const velocityProfileChart = localizeChart(language, chartOverrides["velocity-whiff-profile"] ?? velocityWhiffChart);
   const liftChart = localizeChart(language, chartOverrides["model-lift"] ?? modelLiftChart);
   const calibrationChart = localizeChart(language, chartOverrides["model-calibration"] ?? modelCalibrationChart);
+  const shapChart = localizeChart(language, chartOverrides["model-shap-groups"] ?? shapGroupChart);
   const calibrationDisplayRows = calibrationSourceRows.map((row) => ({
     ...row,
     target: t(row.target),
@@ -891,6 +1106,10 @@ export function DashboardContent() {
   const localizedPitcherColumns = localizeColumns(language, pitcherColumns);
   const localizedModelLeaderboardColumns = localizeColumns(language, modelLeaderboardColumns);
   const localizedPitchPredictionColumns = localizeColumns(language, pitchPredictionColumns);
+  const localizedSliceErrorColumns = localizeColumns(language, sliceErrorColumns);
+  const localizedStuffLocationColumns = localizeColumns(language, stuffLocationColumns);
+  const localizedStarterForecastEvalColumns = localizeColumns(language, starterForecastEvalColumns);
+  const localizedPolicyCausalColumns = localizeColumns(language, policyCausalColumns);
   const localizedFantasyRadarColumns = localizeColumns(language, fantasyRadarColumns);
   const localizedStreamPlannerColumns = localizeColumns(language, streamPlannerColumns);
   const localizedFilters = (snapshot.filters ?? []).map((filter) => ({ ...filter, label: t(filter.label) }));
@@ -966,6 +1185,33 @@ export function DashboardContent() {
       label: t("Model diagnostics"),
       items: ["model-lift", "model-calibration"],
     },
+    ...(dsDiagnostics.shapChartRows.length || dsDiagnostics.sliceRows.length ? [{
+      id: "dashboard:model-shap-drift",
+      className: "mlb-analysis-grid mlb-analysis-grid--models dashboard-section-start",
+      label: t("Interpretability & subgroup slices"),
+      items: [
+        ...(dsDiagnostics.shapChartRows.length ? ["model-shap-groups"] : []),
+        ...(dsDiagnostics.sliceRows.length ? ["model-slice-table"] : []),
+      ],
+      header: <SectionHeader id="dashboard:model-shap-drift-title" title={t("Interpretability & subgroup slices")} />,
+    }] : []),
+    ...(dsDiagnostics.stuffLocationRows.length ? [{
+      id: "dashboard:model-stuff-location",
+      className: "dashboard-section-start mlb-evidence-section",
+      label: t("Stuff+ / Location+ / Pitching+ Leaderboard"),
+      items: ["stuff-location-table"],
+      header: <SectionHeader id="dashboard:model-stuff-location-title" title={t("Stuff+ / Location+ / Pitching+ Leaderboard")} />,
+    }] : []),
+    ...(dsDiagnostics.starterEvalRows.length || dsDiagnostics.policyCausalRows.length ? [{
+      id: "dashboard:model-policy-causal",
+      className: "mlb-analysis-grid mlb-analysis-grid--leaderboard dashboard-section-start",
+      label: t("Starter K forecast, offline policy & causal audit"),
+      items: [
+        ...(dsDiagnostics.starterEvalRows.length ? ["starter-k-forecast-table"] : []),
+        ...(dsDiagnostics.policyCausalRows.length ? ["policy-causal-summary"] : []),
+      ],
+      header: <SectionHeader id="dashboard:model-policy-causal-title" title={t("Starter K forecast, offline policy & causal audit")} />,
+    }] : []),
     {
       id: "dashboard:model-leaderboard",
       className: "mlb-analysis-grid mlb-analysis-grid--leaderboard dashboard-section-start",
@@ -1387,9 +1633,9 @@ export function DashboardContent() {
         </DataComponent>
       </SortableItem>}
 
-      {modelMetrics.filter(({ id }) => show(id)).map(({ id, title, description, value, comparison, sourceRows: metricRows }) =>
-        <SortableItem key={id} id={id} label={title} kind="metric" span={4} minSpan={3}>
-          <MetricCard id={id} title={title} queryId="model_evaluation" sourceRows={metricRows}
+      {modelMetrics.filter(({ id }) => show(id)).map(({ id, queryId, title, description, value, comparison, sourceRows: metricRows }) =>
+        <SortableItem key={id} id={id} label={title} kind="metric" span={modelMetrics.length === 4 ? 3 : 4} minSpan={3}>
+          <MetricCard id={id} title={title} queryId={queryId || "model_evaluation"} sourceRows={metricRows}
             description={description} value={value} comparison={comparison} />
         </SortableItem>)}
 
@@ -1410,6 +1656,69 @@ export function DashboardContent() {
           description={t("Observed versus predicted event rates in populated test bins. Curves closer to the ideal diagonal are better calibrated.")}
           className="mlb-chart-card mlb-model-chart">
           <ChartRenderer spec={calibrationChart} rows={calibrationDisplayRows} height={332} {...chartProps("model-calibration")} />
+        </DataComponent>
+      </SortableItem>}
+
+      {show("model-shap-groups") && <SortableItem id="model-shap-groups" label={t("SHAP feature-group attribution")} kind="chart" span={7} minSpan={5}>
+        <DataComponent variant="card" id="model-shap-groups" title={t("SHAP feature-group attribution")} queryId="model_diagnostics"
+          kind="chart" chart={shapChart} sourceRows={diagnosticsSourceRows} displayRows={dsDiagnostics.shapChartRows}
+          description={language === "zh-TW"
+            ? `10,000 顆未觸碰測試投球樣本之 TreeSHAP 群組貢獻占比（揮空 vs 強擊球）。2025 → 2026 特徵漂移狀態：${t(dsDiagnostics.driftOverview?.drift_status || "Stable")}（max PSI = ${formatDecimal(dsDiagnostics.driftOverview?.max_psi, 4)}）。`
+            : `TreeSHAP share (%) by semantic feature group on 10,000 untouched test pitches (Whiff vs Hard hit). 2025 → 2026 drift audit: ${dsDiagnostics.driftOverview?.drift_status || "Stable"} (max PSI = ${formatDecimal(dsDiagnostics.driftOverview?.max_psi, 4)}).`}
+          className="mlb-chart-card mlb-model-chart">
+          <ChartRenderer spec={shapChart} rows={dsDiagnostics.shapChartRows} height={310} {...chartProps("model-shap-groups")} />
+        </DataComponent>
+      </SortableItem>}
+
+      {show("model-slice-table") && <SortableItem id="model-slice-table" label={t("Subgroup slice errors")} kind="table" span={5} minSpan={4}>
+        <DataComponent variant="card" id="model-slice-table" title={t("Subgroup slice errors")} queryId="model_diagnostics"
+          kind="table" sourceRows={dsDiagnostics.sliceRows} displayRows={dsDiagnostics.sliceRows}
+          description={language === "zh-TW"
+            ? "依球路家族、球數狀態與冷啟動樣本層級拆分的未觸碰測試 log loss、ROC-AUC 與 ECE。"
+            : "Untouched-test log loss, ROC-AUC, and ECE across pitch families, count states, and cold-start history tiers."}
+          className="mlb-prediction-table">
+          <DataTable rows={dsDiagnostics.sliceRows} columns={localizedSliceErrorColumns}
+            compactColumns={["rows"]} compactNumbers={false} pageSize={8}
+            label={t("Subgroup slice errors")} />
+        </DataComponent>
+      </SortableItem>}
+
+      {show("stuff-location-table") && <SortableItem id="stuff-location-table" label={t("Expected run-value pitch quality")} kind="table" span={12} minSpan={6}>
+        <DataComponent variant="card" id="stuff-location-table" title={t("Expected run-value pitch quality")} queryId="stuff_location_leaderboard"
+          kind="table" sourceRows={stuffLocationSourceRows} displayRows={dsDiagnostics.stuffLocationRows}
+          description={language === "zh-TW"
+            ? "未觸碰測試區間前 50 名達標投手之 Stuff+（球威物理）、Location+（進壘位置）與 Pitching+（綜合）評分；聯盟平均 = 100，+10 代表優於平均 1 個標準差（失分價值越低越好）。"
+            : "Top 50 qualified pitchers in the untouched test window by Pitching+, separating release-physics Stuff+ and command Location+ (league average = 100; +10 = 1 SD better run prevention; negative RV/100 favors pitcher)."}
+          className="mlb-prediction-table">
+          <DataTable rows={dsDiagnostics.stuffLocationRows} columns={localizedStuffLocationColumns}
+            compactColumns={["rank", "pitches"]} compactNumbers={false} pageSize={10}
+            label={t("Stuff+ / Location+ / Pitching+ Leaderboard")} />
+        </DataComponent>
+      </SortableItem>}
+
+      {show("starter-k-forecast-table") && <SortableItem id="starter-k-forecast-table" label={t("Starter K forecast evaluation")} kind="table" span={5} minSpan={4}>
+        <DataComponent variant="card" id="starter-k-forecast-table" title={t("Starter K forecast evaluation")} queryId="starter_forecast_evaluation"
+          kind="table" sourceRows={starterEvalSourceRows} displayRows={dsDiagnostics.starterEvalRows}
+          description={language === "zh-TW"
+            ? "跨時間未觸碰測試集（n = 2,130 場先發）五個先發三振模型比較。冠軍 gbdt_poisson_k 搭配自適應負二項保形 80% 區間；星號（*）代表遊戲群聚自助法顯著優於 recent_starts。"
+            : "Out-of-time starter strikeout evaluation (n = 2,130 test starts). Champion gbdt_poisson_k pairs LightGBM Poisson regression with adaptive NegBin conformal 80% intervals; * denotes game-clustered bootstrap significance vs recent_starts."}
+          className="mlb-prediction-table">
+          <DataTable rows={dsDiagnostics.starterEvalRows} columns={localizedStarterForecastEvalColumns}
+            compactColumns={[]} compactNumbers={false} pageSize={8}
+            label={t("Starter K forecast evaluation")} />
+        </DataComponent>
+      </SortableItem>}
+
+      {show("policy-causal-summary") && <SortableItem id="policy-causal-summary" label={t("Offline policy backtest & causal study")} kind="table" span={7} minSpan={5}>
+        <DataComponent variant="card" id="policy-causal-summary" title={t("Offline policy backtest & causal study")} queryId="policy_backtest"
+          kind="table" sourceRows={[...policySourceRows, ...causalSourceRows]} displayRows={dsDiagnostics.policyCausalRows}
+          description={language === "zh-TW"
+            ? "每週 Top-5 串流回測、2025 → 2026 選秀板權重驗證（與現行權重差異 p = 0.586 故保留原權重），以及新球種加入之配對 DiD / DR AIPW 因果估計與反證檢驗。"
+            : "Weekly K=5 streaming policy backtest, 2025 → 2026 Draft Board weight validation (differences vs current 40/25/20/15 weights are non-significant at p = 0.586), and 79-pair pitch-addition causal DiD/AIPW estimators with falsification checks."}
+          className="mlb-prediction-table">
+          <DataTable rows={dsDiagnostics.policyCausalRows} columns={localizedPolicyCausalColumns}
+            compactColumns={[]} compactNumbers={false} pageSize={10}
+            label={t("Offline policy backtest & causal study")} />
         </DataComponent>
       </SortableItem>}
 
