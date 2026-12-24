@@ -9,8 +9,17 @@ from pathlib import Path
 import pandas as pd
 
 from src.build_start_forecast import (
-    MODELS, chronological_predictions, count_bounds, evaluate_backtest,
-    settle_archives, upcoming_predictions,
+    MODELS,
+    adaptive_count_bounds,
+    chronological_predictions,
+    count_bounds,
+    crps_count_distribution,
+    estimate_negbin_alpha,
+    evaluate_backtest,
+    load_pitch_model_daily_aggregates,
+    negbin_scale,
+    settle_archives,
+    upcoming_predictions,
 )
 
 
@@ -28,6 +37,86 @@ def appearances():
                              is_starter=True,batters_faced=20,strikeouts=3+index%3+pitcher,pitches=80,
                              game_datetime_utc=pd.Timestamp(date+"T19:00:00Z")))
     return pd.DataFrame(rows)
+
+
+def rich_appearances_and_pitch_predictions():
+    train_dates = pd.date_range("2025-04-01", periods=22, freq="5D").strftime("%Y-%m-%d").tolist()
+    val_dates = pd.date_range("2026-03-25", periods=16, freq="5D").strftime("%Y-%m-%d").tolist()
+    test_dates = pd.date_range("2026-06-13", periods=8, freq="5D").strftime("%Y-%m-%d").tolist()
+    all_dates = train_dates + val_dates + test_dates
+
+    app_rows = []
+    whiff_rows = []
+    hard_hit_rows = []
+    rv_rows = []
+    pitch_counter = 1
+
+    for idx, date in enumerate(all_dates):
+        game_pk = 1000 + idx
+        venue_id = 10 if idx % 2 == 0 else 20
+        for pitcher in (1, 2):
+            throws = "R" if pitcher == 1 else "L"
+            bf = 24 if pitcher == 1 else 20
+            # Pitcher 1 has elite stuff/whiff and high K; Pitcher 2 has lower stuff/whiff and lower K.
+            ks = min(bf, (8 if pitcher == 1 else 3) + (idx % 3))
+            velo = (96.5 if pitcher == 1 else 91.5) + 0.05 * (idx % 4)
+            app_rows.append(
+                dict(
+                    game_pk=game_pk,
+                    game_date=date,
+                    pitcher_id=pitcher,
+                    pitcher_name=f"P{pitcher}",
+                    pitcher_team="A" if pitcher == 1 else "B",
+                    opponent_team="B" if pitcher == 1 else "A",
+                    pitcher_throws=throws,
+                    venue_id=venue_id,
+                    avg_ff_velocity=velo,
+                    is_starter=True,
+                    batters_faced=bf,
+                    strikeouts=ks,
+                    pitches=90,
+                    game_datetime_utc=pd.Timestamp(date + "T19:00:00Z"),
+                )
+            )
+            for _ in range(5):
+                pid_str = f"p_{pitch_counter}"
+                pitch_counter += 1
+                whiff_rows.append(
+                    dict(
+                        pitch_id=pid_str,
+                        game_pk=game_pk,
+                        game_date=date,
+                        pitcher_id=pitcher,
+                        predicted_probability=0.35 if pitcher == 1 else 0.16,
+                    )
+                )
+                hard_hit_rows.append(
+                    dict(
+                        pitch_id=pid_str,
+                        game_pk=game_pk,
+                        game_date=date,
+                        pitcher_id=pitcher,
+                        predicted_probability=0.30 if pitcher == 1 else 0.45,
+                    )
+                )
+                rv_rows.append(
+                    dict(
+                        pitch_id=pid_str,
+                        game_pk=game_pk,
+                        game_date=date,
+                        pitcher_id=pitcher,
+                        stuff_plus=118.0 if pitcher == 1 else 86.0,
+                        location_plus=106.0 if pitcher == 1 else 94.0,
+                        pitching_plus=114.0 if pitcher == 1 else 88.0,
+                    )
+                )
+
+    pitch_preds = {
+        "whiff": pd.DataFrame(whiff_rows),
+        "hard_hit": pd.DataFrame(hard_hit_rows),
+        "run_value": pd.DataFrame(rv_rows),
+    }
+    return pd.DataFrame(app_rows), pitch_preds
 
 
 class StartForecastTests(unittest.TestCase):
@@ -96,6 +185,202 @@ class StartForecastTests(unittest.TestCase):
             frame = settle_archives(Path(directory), appearances())
             self.assertTrue(frame.empty)
             self.assertIn("outcome_status",frame.columns)
+
+    def test_pitch_model_features_are_strictly_prior_day_only(self):
+        data, pitch_preds = rich_appearances_and_pitch_predictions()
+        before, _ = chronological_predictions(data, BOUNDARIES, pitch_predictions=pitch_preds)
+
+        # Prior-day pitch-model signals must distinguish high-stuff vs low-stuff pitchers.
+        june13_before = before[before.game_date == "2026-06-13"].set_index("pitcher_id")
+        self.assertGreater(
+            june13_before.loc[1, "expected_whiff_rate"],
+            june13_before.loc[2, "expected_whiff_rate"],
+        )
+        self.assertGreater(
+            june13_before.loc[1, "stuff_plus"],
+            june13_before.loc[2, "stuff_plus"],
+        )
+
+        # Mutate same-day 2026-06-13 pitch-model outputs, velocity, and outcomes dramatically.
+        mutated_data = data.copy()
+        mutated_data.loc[(mutated_data.game_date == "2026-06-13") & (mutated_data.pitcher_id == 1), "strikeouts"] = 20
+        mutated_data.loc[(mutated_data.game_date == "2026-06-13") & (mutated_data.pitcher_id == 1), "avg_ff_velocity"] = 109.0
+        mutated_pitch = {k: v.copy() for k, v in pitch_preds.items()}
+        mutated_pitch["whiff"].loc[
+            (mutated_pitch["whiff"].game_date == "2026-06-13") & (mutated_pitch["whiff"].pitcher_id == 1),
+            "predicted_probability",
+        ] = 0.99
+        mutated_pitch["hard_hit"].loc[
+            (mutated_pitch["hard_hit"].game_date == "2026-06-13") & (mutated_pitch["hard_hit"].pitcher_id == 1),
+            "predicted_probability",
+        ] = 0.01
+        mutated_pitch["run_value"].loc[
+            (mutated_pitch["run_value"].game_date == "2026-06-13") & (mutated_pitch["run_value"].pitcher_id == 1),
+            ["stuff_plus", "location_plus", "pitching_plus"],
+        ] = 250.0
+
+        after, _ = chronological_predictions(mutated_data, BOUNDARIES, pitch_predictions=mutated_pitch)
+        checked_cols = list(MODELS) + [
+            "expected_whiff_rate",
+            "expected_hard_hit_rate",
+            "stuff_plus",
+            "location_plus",
+            "pitching_plus",
+            "ff_velo_trend",
+            "days_rest",
+            "opponent_hand_k_rate",
+            "park_k_factor",
+        ]
+        pd.testing.assert_frame_equal(
+            before.loc[before.game_date == "2026-06-13", checked_cols],
+            after.loc[after.game_date == "2026-06-13", checked_cols],
+        )
+        # Next start (2026-06-18) MUST observe the mutated 2026-06-13 pitch-model scores.
+        next_before = before[(before.game_date == "2026-06-18") & (before.pitcher_id == 1)].iloc[0]
+        next_after = after[(after.game_date == "2026-06-18") & (after.pitcher_id == 1)].iloc[0]
+        self.assertGreater(next_after["stuff_plus"], next_before["stuff_plus"])
+        self.assertGreater(next_after["expected_whiff_rate"], next_before["expected_whiff_rate"])
+
+    def test_adaptive_conformal_bounds_scale_with_expected_k_and_never_negative(self):
+        # Higher predicted K must get a wider integer interval than low predicted K.
+        alpha = 0.08
+        q_scaled = 1.4
+        means = [0.0, 2.0, 9.0]
+        scales = negbin_scale(means, alpha=alpha)
+        lower, upper = adaptive_count_bounds(means, scales, q_scaled)
+        widths = upper - lower
+
+        self.assertTrue((lower >= 0).all())
+        self.assertTrue((upper >= lower).all())
+        self.assertEqual(lower.dtype.kind, "i")
+        self.assertEqual(upper.dtype.kind, "i")
+        self.assertGreater(int(widths[2]), int(widths[1]))
+
+        # Zero expected_bf / predicted_mean=0 must produce valid integers 0 <= lower_k <= upper_k.
+        zero_lower, zero_upper = adaptive_count_bounds(0.0, negbin_scale(0.0, alpha=alpha), q_scaled)
+        self.assertGreaterEqual(int(zero_lower), 0)
+        self.assertGreaterEqual(int(zero_upper), int(zero_lower))
+
+        data, pitch_preds = rich_appearances_and_pitch_predictions()
+        preds, history = chronological_predictions(data, BOUNDARIES, pitch_predictions=pitch_preds)
+        zero_bf_row = preds.iloc[[0]].copy()
+        zero_bf_row["expected_batters_faced"] = 0.0
+        for model_name in ("negbin_glm", "gbdt_poisson_k"):
+            mu_zero = float(history.fitted_models[model_name].predict(zero_bf_row)[0])
+            self.assertEqual(mu_zero, 0.0)
+            z_lo, z_hi = adaptive_count_bounds(mu_zero, negbin_scale(mu_zero, alpha=history.negbin_alpha), q_scaled)
+            self.assertGreaterEqual(int(z_lo), 0)
+            self.assertGreaterEqual(int(z_hi), int(z_lo))
+
+        # Underdispersion must clamp alpha_hat >= 0; overdispersion yields alpha_hat > 0.
+        alpha_under = estimate_negbin_alpha([5, 5, 5, 5, 5, 5], [5.0, 5.0, 5.0, 5.0, 5.0, 5.0])
+        self.assertEqual(alpha_under, 0.0)
+        alpha_over = estimate_negbin_alpha([0, 12, 0, 14, 1, 13], [6.0, 6.0, 6.0, 6.0, 6.0, 6.0])
+        self.assertGreater(alpha_over, 0.0)
+
+    def test_pitch_model_parquet_loading_deduplicates_and_degrades_gracefully(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Empty dir gracefully returns empty schema.
+            empty = load_pitch_model_daily_aggregates(root)
+            self.assertTrue(empty.empty)
+            self.assertIn("stuff_plus_sum", empty.columns)
+
+            # Overlapping pitch_id across test and recent parquets must deduplicate cleanly.
+            pd.DataFrame([
+                dict(pitch_id="p1", game_date="2026-06-13", pitcher_id=1, predicted_probability=0.40),
+                dict(pitch_id="p2", game_date="2026-06-13", pitcher_id=1, predicted_probability=0.20),
+            ]).to_parquet(root / "whiff_test_predictions.parquet", index=False)
+            pd.DataFrame([
+                dict(pitch_id="p2", game_date="2026-06-13", pitcher_id=1, predicted_probability=0.99),
+            ]).to_parquet(root / "whiff_recent_predictions.parquet", index=False)
+            pd.DataFrame([
+                dict(pitch_id="p1", game_date="2026-06-13", pitcher_id=1, stuff_plus=120.0, location_plus=105.0, pitching_plus=115.0),
+            ]).to_parquet(root / "run_value_test_predictions.parquet", index=False)
+
+            agg = load_pitch_model_daily_aggregates(root)
+            self.assertEqual(len(agg), 1)
+            self.assertEqual(int(agg.iloc[0]["whiff_count"]), 2)
+            self.assertAlmostEqual(float(agg.iloc[0]["whiff_sum"]), 0.60, places=6)
+            self.assertAlmostEqual(float(agg.iloc[0]["stuff_plus_sum"]), 120.0, places=6)
+
+    def test_evaluation_manifest_includes_crps_bayes_width_and_bootstrap_ci(self):
+        self.assertIn("negbin_glm", MODELS)
+        self.assertIn("gbdt_poisson_k", MODELS)
+
+        data, pitch_preds = rich_appearances_and_pitch_predictions()
+        predictions, history = chronological_predictions(data, BOUNDARIES, pitch_predictions=pitch_preds)
+        manifest, backtest = evaluate_backtest(predictions, BOUNDARIES)
+
+        # Manifest structure checks.
+        self.assertIn("q_scaled", manifest)
+        self.assertIn("negbin_alpha", manifest)
+        self.assertGreaterEqual(manifest["negbin_alpha"], 0.0)
+        self.assertIn("bayes_interval_width_80", manifest)
+        self.assertGreaterEqual(manifest["bayes_interval_width_80"], 0.0)
+        self.assertIn("bootstrap_vs_recent_starts", manifest)
+        boot = manifest["bootstrap_vs_recent_starts"]
+        for key in ("diff", "ci_low", "ci_high", "p_value", "n_clusters", "is_significant"):
+            self.assertIn(key, boot)
+        self.assertLessEqual(boot["ci_low"], boot["ci_high"])
+        self.assertGreater(boot["n_clusters"], 0)
+
+        # Every model in MODELS must have CRPS, Bayes width, and bootstrap diff columns.
+        metrics_by_model = {row["model"]: row for row in manifest["test_metrics"]}
+        self.assertEqual(set(metrics_by_model), set(MODELS))
+        for row in manifest["test_metrics"]:
+            self.assertGreaterEqual(row["crps"], 0.0)
+            self.assertGreaterEqual(row["bayes_interval_width_80"], 0.0)
+            self.assertIn("mae_diff_vs_recent_starts", row)
+            self.assertIn("mae_diff_ci_low", row)
+            self.assertIn("mae_diff_ci_high", row)
+
+        # Backtest bounds must be valid non-negative integers.
+        self.assertTrue((backtest["lower_k"] >= 0).all())
+        self.assertTrue((backtest["upper_k"] >= backtest["lower_k"]).all())
+
+        # Discrete CRPS sanity checks.
+        self.assertAlmostEqual(crps_count_distribution([0], [0.0], alpha=0.0), 0.0, places=6)
+        self.assertLess(
+            crps_count_distribution([6, 6, 6], [6.0, 6.0, 6.0], alpha=0.05),
+            crps_count_distribution([6, 6, 6], [2.0, 2.0, 2.0], alpha=0.05),
+        )
+
+        # Untouched test labels must never influence model selection, calibration, or predictions.
+        mutated = predictions.copy()
+        mutated.loc[mutated.game_date >= BOUNDARIES["test_start"], "actual_k"] = 19
+        after_manifest, after_backtest = evaluate_backtest(mutated, BOUNDARIES)
+        self.assertEqual(manifest["champion"], after_manifest["champion"])
+        self.assertEqual(manifest["q_scaled"], after_manifest["q_scaled"])
+        self.assertEqual(manifest["interval_radius"], after_manifest["interval_radius"])
+        self.assertEqual(manifest["negbin_alpha"], after_manifest["negbin_alpha"])
+        self.assertLess(manifest["selection_end"], manifest["calibration_start"])
+        self.assertLess(manifest["calibration_end"], BOUNDARIES["test_start"])
+        pd.testing.assert_frame_equal(
+            backtest.loc[backtest.split == "test", ["predicted_k", "lower_k", "upper_k"]],
+            after_backtest.loc[after_backtest.split == "test", ["predicted_k", "lower_k", "upper_k"]],
+        )
+
+        # Upcoming predictions work seamlessly with adaptive bounds even when champion is an ML model.
+        ml_manifest = {**manifest, "champion": "negbin_glm"}
+        slots = pd.DataFrame([
+            dict(
+                game_pk=9999,
+                pitcher_team="A",
+                pitcher_name="P1",
+                pitcher_id=1,
+                opponent_team="B",
+                pitcher_throws="R",
+                venue_id=10,
+                game_date="2026-08-01",
+                game_datetime_utc="2026-08-01T19:00:00Z",
+                probable_status="Confirmed probable",
+            )
+        ])
+        upcoming = upcoming_predictions(slots, history, ml_manifest, datetime(2026, 7, 30, tzinfo=timezone.utc))
+        self.assertEqual(len(upcoming), 1)
+        self.assertGreaterEqual(int(upcoming.iloc[0]["lower_k"]), 0)
+        self.assertGreaterEqual(int(upcoming.iloc[0]["upper_k"]), int(upcoming.iloc[0]["lower_k"]))
 
 
 if __name__ == "__main__":
