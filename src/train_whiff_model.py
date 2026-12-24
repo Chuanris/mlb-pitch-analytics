@@ -16,7 +16,6 @@ from lightgbm import LGBMClassifier
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
@@ -30,12 +29,14 @@ from sklearn.metrics import (
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
-from sklearn.utils.validation import check_is_fitted
 
 from src.common import load_config, project_path
 from src.model_stats import (
+    BASELINE_GROUP_COLUMNS,
     EmpiricalBayesRollingTransformer,
     Float64NumericTransformer,
+    LightGBMFramePreprocessor,
+    _SmoothedGroupBaselineEstimator,
     apply_calibrator,
     apply_platt_calibrator,
     binary_log_loss,
@@ -196,7 +197,6 @@ ALL_NUMERIC_FEATURES = (
     + WHIFF_PITCH_TYPE_ROLLING_NUMERIC_FEATURES
     + WHIFF_MATCHUP_NUMERIC_FEATURES
 )
-BASELINE_GROUP_COLUMNS = ["pitch_type", "balls", "strikes", "batter_stand"]
 FORBIDDEN_LEAKAGE_COLUMNS = {
     "pitch_description",
     "plate_appearance_event",
@@ -322,95 +322,6 @@ LIGHTGBM_CV_GRID: list[dict[str, float | int]] = [
     {"num_leaves": 31, "min_child_samples": 200, "learning_rate": 0.03},
     {"num_leaves": 15, "min_child_samples": 100, "learning_rate": 0.08},
 ]
-
-
-class LightGBMFramePreprocessor(BaseEstimator, TransformerMixin):
-    """DataFrame-preserving numeric + native-categorical preprocessor for LightGBM.
-
-    Numeric features preserve NaNs natively as float64; categorical features are
-    encoded with frozen training categories via ``Categorical.from_codes`` so unseen
-    or missing values map cleanly to NaN without pandas or LightGBM warnings.
-    """
-
-    def __init__(
-        self,
-        numeric_features: list[str],
-        categorical_features: list[str],
-    ) -> None:
-        self.numeric_features = numeric_features
-        self.categorical_features = categorical_features
-
-    def fit(
-        self,
-        X: pd.DataFrame,
-        y: pd.Series | np.ndarray | None = None,
-    ) -> LightGBMFramePreprocessor:
-        categories: dict[str, pd.Index] = {}
-        for col in self.categorical_features:
-            series = X[col].astype("object").where(X[col].notna(), "__MISSING__").astype(str)
-            categories[col] = pd.Index(sorted(series.unique().tolist()), dtype="object")
-        self.categories_ = categories
-        self.feature_names_out_ = np.asarray(
-            list(self.numeric_features) + list(self.categorical_features),
-            dtype=object,
-        )
-        return self
-
-    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
-        check_is_fitted(self, ["categories_", "feature_names_out_"])
-        out: dict[str, Any] = {}
-        for col in self.numeric_features:
-            out[col] = pd.to_numeric(X[col], errors="coerce").to_numpy(
-                dtype=np.float64,
-                na_value=np.nan,
-            )
-        for col in self.categorical_features:
-            series = X[col].astype("object").where(X[col].notna(), "__MISSING__").astype(str)
-            cats = self.categories_[col]
-            codes = cats.get_indexer(series.to_numpy(dtype="object"))
-            out[col] = pd.Categorical.from_codes(codes, categories=cats)
-        return pd.DataFrame(out, index=X.index)
-
-    def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
-        check_is_fitted(self, ["feature_names_out_"])
-        return self.feature_names_out_.copy()
-
-
-class _SmoothedGroupBaselineEstimator:
-    """Adapter exposing fit/predict_proba for the smoothed group baseline in OOF loops."""
-
-    def __init__(self, target_column: str, smoothing: float = 50.0) -> None:
-        self.target_column = target_column
-        self.smoothing = smoothing
-        self._model: dict | None = None
-
-    def fit(self, X: pd.DataFrame, y: pd.Series | np.ndarray) -> _SmoothedGroupBaselineEstimator:
-        prepared = X[BASELINE_GROUP_COLUMNS].copy()
-        for column in BASELINE_GROUP_COLUMNS:
-            prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
-        y_arr = np.asarray(y, dtype=float)
-        prepared[self.target_column] = y_arr
-        global_rate = float(y_arr.mean())
-        grouped = (
-            prepared.groupby(BASELINE_GROUP_COLUMNS, dropna=False)[self.target_column]
-            .agg(["sum", "count"])
-            .reset_index()
-        )
-        grouped["prediction"] = (
-            grouped["sum"] + self.smoothing * global_rate
-        ) / (grouped["count"] + self.smoothing)
-        self._model = {
-            "global_rate": global_rate,
-            "smoothing": self.smoothing,
-            "groups": grouped[BASELINE_GROUP_COLUMNS + ["prediction"]],
-        }
-        return self
-
-    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        if self._model is None:
-            raise RuntimeError("Baseline estimator must be fitted before predict_proba.")
-        p1 = np.clip(predict_baseline(self._model, X), 1e-6, 1.0 - 1e-6)
-        return np.column_stack([1.0 - p1, p1])
 
 
 def build_logistic_pipeline(

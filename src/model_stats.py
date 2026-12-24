@@ -950,3 +950,101 @@ class EmpiricalBayesRollingTransformer(BaseEstimator, TransformerMixin):
     def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
         check_is_fitted(self, ["feature_names_out_"])
         return self.feature_names_out_.copy()
+
+
+BASELINE_GROUP_COLUMNS = ["pitch_type", "balls", "strikes", "batter_stand"]
+
+
+class LightGBMFramePreprocessor(BaseEstimator, TransformerMixin):
+    """DataFrame-preserving numeric + native-categorical preprocessor for LightGBM.
+
+    Numeric features preserve NaNs natively as float64; categorical features are
+    encoded with frozen training categories via ``Categorical.from_codes`` so unseen
+    or missing values map cleanly to NaN without pandas or LightGBM warnings.
+    """
+
+    def __init__(
+        self,
+        numeric_features: list[str],
+        categorical_features: list[str],
+    ) -> None:
+        self.numeric_features = numeric_features
+        self.categorical_features = categorical_features
+
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: pd.Series | np.ndarray | None = None,
+    ) -> LightGBMFramePreprocessor:
+        categories: dict[str, pd.Index] = {}
+        for col in self.categorical_features:
+            series = X[col].astype("object").where(X[col].notna(), "__MISSING__").astype(str)
+            categories[col] = pd.Index(sorted(series.unique().tolist()), dtype="object")
+        self.categories_ = categories
+        self.feature_names_out_ = np.asarray(
+            list(self.numeric_features) + list(self.categorical_features),
+            dtype=object,
+        )
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        check_is_fitted(self, ["categories_", "feature_names_out_"])
+        out: dict[str, Any] = {}
+        for col in self.numeric_features:
+            out[col] = pd.to_numeric(X[col], errors="coerce").to_numpy(
+                dtype=np.float64,
+                na_value=np.nan,
+            )
+        for col in self.categorical_features:
+            series = X[col].astype("object").where(X[col].notna(), "__MISSING__").astype(str)
+            cats = self.categories_[col]
+            codes = cats.get_indexer(series.to_numpy(dtype="object"))
+            out[col] = pd.Categorical.from_codes(codes, categories=cats)
+        return pd.DataFrame(out, index=X.index)
+
+    def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
+        check_is_fitted(self, ["feature_names_out_"])
+        return self.feature_names_out_.copy()
+
+
+class _SmoothedGroupBaselineEstimator:
+    """Adapter exposing fit/predict_proba for the smoothed group baseline in OOF loops."""
+
+    def __init__(self, target_column: str, smoothing: float = 50.0) -> None:
+        self.target_column = target_column
+        self.smoothing = smoothing
+        self._model: dict | None = None
+
+    def fit(self, X: pd.DataFrame, y: pd.Series | np.ndarray) -> _SmoothedGroupBaselineEstimator:
+        prepared = X[BASELINE_GROUP_COLUMNS].copy()
+        for column in BASELINE_GROUP_COLUMNS:
+            prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
+        y_arr = np.asarray(y, dtype=float)
+        prepared[self.target_column] = y_arr
+        global_rate = float(y_arr.mean())
+        grouped = (
+            prepared.groupby(BASELINE_GROUP_COLUMNS, dropna=False)[self.target_column]
+            .agg(["sum", "count"])
+            .reset_index()
+        )
+        grouped["prediction"] = (
+            grouped["sum"] + self.smoothing * global_rate
+        ) / (grouped["count"] + self.smoothing)
+        self._model = {
+            "global_rate": global_rate,
+            "smoothing": self.smoothing,
+            "groups": grouped[BASELINE_GROUP_COLUMNS + ["prediction"]],
+        }
+        return self
+
+    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        if self._model is None:
+            raise RuntimeError("Baseline estimator must be fitted before predict_proba.")
+        prepared = X[BASELINE_GROUP_COLUMNS].copy()
+        for column in BASELINE_GROUP_COLUMNS:
+            prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
+        merged = prepared.merge(self._model["groups"], on=BASELINE_GROUP_COLUMNS, how="left")
+        raw_pred = merged["prediction"].fillna(self._model["global_rate"]).to_numpy(dtype=float)
+        p1 = np.clip(raw_pred, PROB_CLIP_EPS, 1.0 - PROB_CLIP_EPS)
+        return np.column_stack([1.0 - p1, p1])
+

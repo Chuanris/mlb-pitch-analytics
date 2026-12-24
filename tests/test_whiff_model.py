@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +24,8 @@ from src.train_whiff_model import (
     PHYSICS_NUMERIC_FEATURES,
     TARGET_COLUMN,
     WHIFF_PHYSICS_EB_PAIRS,
+    LightGBMFramePreprocessor,
+    _SmoothedGroupBaselineEstimator,
     apply_platt_calibrator,
     assert_feature_contract,
     build_gradient_pipeline,
@@ -568,6 +572,86 @@ class WhiffModelTests(unittest.TestCase):
             self.assertIn("oof_artifacts", manifest)
             self.assertTrue((out_dir / "predictions" / "whiff_oof_2025.parquet").exists())
             self.assertTrue((out_dir / "predictions" / "whiff_val_predictions.parquet").exists())
+
+    def test_lightgbm_preprocessor_module_and_cross_process_joblib_load(self):
+        self.assertEqual(LightGBMFramePreprocessor.__module__, "src.model_stats")
+        self.assertEqual(_SmoothedGroupBaselineEstimator.__module__, "src.model_stats")
+
+        repo_root = Path(__file__).resolve().parents[1]
+        frame = _make_synthetic_whiff_frame(seed=909)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "whiff_pickle.duckdb"
+            out_dir = tmp_path / "outputs"
+            cfg_path = tmp_path / "config.json"
+
+            with duckdb.connect(str(db_path)) as con:
+                con.execute("CREATE SCHEMA metadata")
+                con.execute(
+                    "CREATE TABLE metadata.dataset_version (run_id VARCHAR, mode VARCHAR, data_through DATE)"
+                )
+                con.execute(
+                    "INSERT INTO metadata.dataset_version VALUES ('run-1', 'sample', DATE '2026-08-25')"
+                )
+                con.execute("CREATE SCHEMA gold")
+                con.register("src_frame", frame)
+                con.execute("CREATE TABLE gold.training_pitch_whiff AS SELECT * FROM src_frame")
+
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "paths": {"database": str(db_path), "outputs_dir": str(out_dir)},
+                        "model_evaluation": {
+                            "train_end": "2025-12-31",
+                            "validation_start": "2026-03-25",
+                            "test_start": "2026-06-13",
+                            "test_end": "2026-09-22",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            train_proc = subprocess.run(
+                [sys.executable, "-m", "src.train_whiff_model", "--config", str(cfg_path)],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                train_proc.returncode,
+                0,
+                f"train_whiff_model subprocess failed:\nSTDOUT:\n{train_proc.stdout}\nSTDERR:\n{train_proc.stderr}",
+            )
+
+            lgbm_joblib_path = out_dir / "models" / "whiff_lightgbm_physics_eb_rolling.joblib"
+            self.assertTrue(lgbm_joblib_path.is_file())
+
+            load_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import joblib, sys; "
+                        "bundle = joblib.load(sys.argv[1]); "
+                        "prep = bundle['pipeline'].named_steps['preprocess']; "
+                        "assert prep.__class__.__module__ == 'src.model_stats', prep.__class__.__module__; "
+                        "print(prep.__class__.__module__)"
+                    ),
+                    str(lgbm_joblib_path),
+                ],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                load_proc.returncode,
+                0,
+                f"Cross-process joblib.load failed:\nSTDOUT:\n{load_proc.stdout}\nSTDERR:\n{load_proc.stderr}",
+            )
+            self.assertEqual(load_proc.stdout.strip(), "src.model_stats")
 
 
 if __name__ == "__main__":
