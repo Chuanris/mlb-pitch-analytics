@@ -991,7 +991,7 @@ export function HitterProcessQuadrant({ rows = [], language = "en", onSelectBatt
             <text x={pad.left + 6} y={H - pad.bottom - 8} textAnchor="start" className="mlb-svg-quad-label">
               {t("CONTACT-LEAN", "保守接觸型")}
             </text>
-            <text x={avgX + 4} y={H - pad.bottom - 18} className="mlb-svg-micro">71.5 MPH</text>
+            <text x={avgX} y={pad.top - 6} textAnchor="middle" className="mlb-svg-micro">71.5 MPH</text>
             <text x={pad.left + 4} y={avgY - 4} className="mlb-svg-micro">100</text>
 
             {/* Non-top-5 dots */}
@@ -1039,7 +1039,10 @@ export function HitterProcessQuadrant({ rows = [], language = "en", onSelectBatt
                     stroke={isSelected ? "#b31b2c" : teamAccentColor(row.team)}
                     strokeWidth={isSelected ? 2.6 : 1.8}
                   />
-                  {imgUrl ? (
+                  <text x={cx} y={cy + 3.5} textAnchor="middle" className="mlb-svg-micro" fill={teamAccentColor(row.team)}>
+                    {playerInitials(row.batter_name)}
+                  </text>
+                  {imgUrl && (
                     <image
                       href={imgUrl}
                       x={cx - 14}
@@ -1049,10 +1052,6 @@ export function HitterProcessQuadrant({ rows = [], language = "en", onSelectBatt
                       preserveAspectRatio="xMidYMin slice"
                       clipPath={`url(#hitter-quad-clip-${row.batter_id})`}
                     />
-                  ) : (
-                    <text x={cx} y={cy + 3.5} textAnchor="middle" className="mlb-svg-micro" fill={teamAccentColor(row.team)}>
-                      {playerInitials(row.batter_name)}
-                    </text>
                   )}
                 </g>
               );
@@ -1108,11 +1107,11 @@ export function HitterProcessQuadrant({ rows = [], language = "en", onSelectBatt
               </div>
               <div>
                 <dt>Contact+</dt>
-                <dd>{Number(activeRow.contact_plus).toFixed(1)}</dd>
+                <dd>{hasNum(activeRow.contact_plus) ? Number(activeRow.contact_plus).toFixed(1) : "—"}</dd>
               </div>
               <div>
                 <dt>Power+</dt>
-                <dd>{Number(activeRow.power_plus).toFixed(1)}</dd>
+                <dd>{hasNum(activeRow.power_plus) ? Number(activeRow.power_plus).toFixed(1) : "—"}</dd>
               </div>
             </dl>
             <dl className="mlb-quadrant__substats">
