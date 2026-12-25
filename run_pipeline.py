@@ -84,6 +84,7 @@ def build_pipeline_commands(
             commands.append([python, "-m", "src.train_whiff_model", "--config", config])
             commands.append([python, "-m", "src.train_hard_hit_model", "--config", config])
             commands.append([python, "-m", "src.train_run_value_model", "--config", config])
+            commands.append([python, "-m", "src.train_hitter_process_model", "--config", config])
         scoring = [python, "-m", "src.score_pitch_models", "--config", config]
         if workflow == "daily":
             scoring.append("--recent-only")

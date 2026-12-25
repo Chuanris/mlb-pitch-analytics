@@ -56,6 +56,7 @@ class PipelineCliTests(unittest.TestCase):
         daily_modules = [command[2] for command in daily_commands]
         self.assertEqual(len(daily_modules), 12)
         self.assertNotIn("src.train_run_value_model", daily_modules)
+        self.assertNotIn("src.train_hitter_process_model", daily_modules)
 
         retrain_commands = run_pipeline.build_pipeline_commands(
             mode="full",
@@ -64,10 +65,15 @@ class PipelineCliTests(unittest.TestCase):
             python_executable="python",
         )
         retrain_modules = [command[2] for command in retrain_commands]
-        self.assertEqual(len(retrain_modules), 15)
+        self.assertEqual(len(retrain_modules), 16)
         self.assertIn("src.train_run_value_model", retrain_modules)
+        self.assertIn("src.train_hitter_process_model", retrain_modules)
+        self.assertEqual(
+            retrain_modules.index("src.train_hitter_process_model"),
+            retrain_modules.index("src.train_run_value_model") + 1,
+        )
         self.assertLess(
-            retrain_modules.index("src.train_run_value_model"),
+            retrain_modules.index("src.train_hitter_process_model"),
             retrain_modules.index("src.score_pitch_models"),
         )
 
@@ -75,9 +81,10 @@ class PipelineCliTests(unittest.TestCase):
         result, run, output = self.invoke(["--mode", "full", "--dry-run"])
         self.assertEqual(result, 0)
         run.assert_not_called()
-        self.assertIn("Step 15/15", output)
+        self.assertIn("Step 16/16", output)
         self.assertIn("src.train_whiff_model", output)
         self.assertIn("src.train_run_value_model", output)
+        self.assertIn("src.train_hitter_process_model", output)
 
     def test_daily_preflights_release_and_never_trains(self):
         result, run, _ = self.invoke(["--mode", "full", "--workflow", "daily", "--skip-extract"])
@@ -87,6 +94,7 @@ class PipelineCliTests(unittest.TestCase):
         self.assertNotIn("src.train_whiff_model", modules)
         self.assertNotIn("src.train_hard_hit_model", modules)
         self.assertNotIn("src.train_run_value_model", modules)
+        self.assertNotIn("src.train_hitter_process_model", modules)
         scoring = next(call.args[0] for call in run.call_args_list if call.args[0][2] == "src.score_pitch_models")
         self.assertIn("--recent-only", scoring)
 

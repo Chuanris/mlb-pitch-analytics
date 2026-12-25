@@ -18,6 +18,7 @@ from src.common import load_config, project_path
 
 DEPENDENCIES = {
     "train_whiff_model": [], "train_hard_hit_model": [], "train_run_value_model": [],
+    "train_hitter_process_model": [],
     "score_pitch_models": ["train_whiff_model", "train_hard_hit_model", "train_run_value_model"],
     "build_fantasy_pitcher_radar": ["score_pitch_models"],
     "build_matchup_stream_planner": ["build_fantasy_pitcher_radar"],
@@ -30,6 +31,7 @@ PATTERNS = {
     "train_whiff_model": ["models/whiff*"],
     "train_hard_hit_model": ["models/hard_hit*"],
     "train_run_value_model": ["models/run_value*"],
+    "train_hitter_process_model": ["models/hitter_*", "predictions/hitter_process_leaderboard.csv"],
     "score_pitch_models": ["predictions/*"],
     "build_fantasy_pitcher_radar": ["fantasy/pitcher_fantasy_radar.csv", "fantasy/fantasy_radar_manifest.json"],
     "build_matchup_stream_planner": ["fantasy/matchup_stream_planner*"],

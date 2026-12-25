@@ -16,6 +16,7 @@ FEATURE_FILES = [
     "src/train_whiff_model.py",
     "src/train_hard_hit_model.py",
     "src/train_run_value_model.py",
+    "src/train_hitter_process_model.py",
     "requirements.txt",
 ]
 
@@ -59,6 +60,16 @@ def publish_release(config):
         if any(argument.split("=", 1)[0] == "--max-rows-per-split" for argument in receipt.get("arguments", [])):
             raise RuntimeError("Limited-row experiment models cannot be released; retrain without row limits.")
         files.update(receipt["files"])
+    hitter_receipt_path = output / "lineage" / "train_hitter_process_model.json"
+    if hitter_receipt_path.is_file():
+        verify_receipt(hitter_receipt_path, identity, config_hash, verified)
+        hitter_receipt = json.loads(hitter_receipt_path.read_text(encoding="utf-8"))
+        if any(
+            argument.split("=", 1)[0] == "--max-rows-per-split"
+            for argument in hitter_receipt.get("arguments", [])
+        ):
+            raise RuntimeError("Limited-row experiment models cannot be released; retrain without row limits.")
+        files.update(hitter_receipt["files"])
     for name in (
         "whiff_test_predictions.parquet",
         "hard_hit_test_predictions.parquet",
