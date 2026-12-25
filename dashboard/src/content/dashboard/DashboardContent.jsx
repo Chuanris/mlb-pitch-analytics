@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import {
   ChartRenderer,
-  compact,
   DataComponent,
   DataTable,
   Dropdown,
@@ -367,9 +366,22 @@ function safeRate(numerator, denominator) {
   return denominator > 0 ? numerator / denominator : null;
 }
 
-function formatRate(value) {
+function formatCompact(value, language) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return "—";
+  const locale = language === "zh-TW" ? "zh-TW" : "en-US";
+  return new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(numeric);
+}
+
+function formatRate(value, language = "en") {
   return Number.isFinite(value)
-    ? new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(value)
+    ? new Intl.NumberFormat(language === "zh-TW" ? "zh-TW" : "en-US", {
+        style: "percent",
+        maximumFractionDigits: 1,
+      }).format(value)
     : "—";
 }
 
@@ -400,6 +412,12 @@ export function DashboardContent() {
       return "en";
     }
   });
+  const compact = (value) => formatCompact(value, language);
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = language === "zh-TW" ? "zh-TW" : "en";
+    }
+  }, [language]);
   const [activeWorkspace, setActiveWorkspace] = useState(() => {
     if (typeof window === "undefined") return "draft";
     try {
