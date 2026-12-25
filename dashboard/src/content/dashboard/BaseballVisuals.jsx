@@ -841,3 +841,311 @@ export function ContactQualityMeter({ avg, xba, hardHit, barrel, language = "en"
     </div>
   );
 }
+
+/**
+ * Hitters workspace: Interactive Bat Speed (mph) vs SEAGER Decision+ Quadrant Scatter Plot
+ * with ESPN headshot medallions for top-5 Process+ hitters and a live Spotlight Card.
+ */
+export function HitterProcessQuadrant({ rows = [], language = "en", onSelectBatter }) {
+  const zh = language === "zh-TW";
+  const t = (en, cn) => (zh ? cn : en);
+
+  const validRows = useMemo(
+    () =>
+      rows
+        .filter(
+          (r) =>
+            Boolean(r.qualified_leaderboard) &&
+            hasNum(r.avg_bat_speed) &&
+            hasNum(r.decision_plus) &&
+            hasNum(r.process_plus)
+        )
+        .sort((a, b) => Number(b.process_plus) - Number(a.process_plus))
+        .slice(0, 50)
+        .map((row, idx) => ({ ...row, _rank: idx + 1 })),
+    [rows]
+  );
+
+  const [selectedId, setSelectedId] = useState("");
+  const activeRow =
+    validRows.find((r) => String(r.batter_id) === selectedId) || validRows[0] || null;
+
+  const bounds = useMemo(() => {
+    if (!validRows.length) return { minX: 67.5, maxX: 77.5, minY: 78, maxY: 122 };
+    const xs = validRows.map((r) => Number(r.avg_bat_speed));
+    const ys = validRows.map((r) => Number(r.decision_plus));
+    return {
+      minX: Math.min(68.0, Math.floor((Math.min(...xs) - 0.8) * 2) / 2),
+      maxX: Math.max(76.5, Math.ceil((Math.max(...xs) + 0.8) * 2) / 2),
+      minY: Math.min(82, Math.floor(Math.min(...ys) - 4)),
+      maxY: Math.max(118, Math.ceil(Math.max(...ys) + 4)),
+    };
+  }, [validRows]);
+
+  if (!validRows.length) return null;
+
+  const W = 540;
+  const H = 320;
+  const pad = { top: 24, right: 24, bottom: 42, left: 48 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const mapX = (v) => pad.left + ((v - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX)) * plotW;
+  const mapY = (v) => pad.top + plotH - ((v - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY)) * plotH;
+  const avgX = mapX(71.5);
+  const avgY = mapY(100);
+  const top5 = validRows.slice(0, 5);
+  const top5Ids = new Set(top5.map((r) => String(r.batter_id)));
+  const windowLabel = activeRow?.window_label || "2026 Season (through 2026-09-22)";
+
+  const handleSelect = (row, notifyParent = false) => {
+    setSelectedId(String(row.batter_id));
+    if (notifyParent && typeof onSelectBatter === "function") {
+      onSelectBatter(row.batter_id);
+    }
+  };
+
+  const fmtPct = (v) => (hasNum(v) ? `${(Number(v) * 100).toFixed(1)}%` : "—");
+  const fmtDeg = (v) => (hasNum(v) ? `${Number(v).toFixed(1)}°` : "—");
+  const fmtMph = (v) => (hasNum(v) ? `${Number(v).toFixed(1)} mph` : "—");
+
+  return (
+    <div className="mlb-quadrant mlb-quadrant--hitters">
+      <div className="mlb-quadrant__aces" role="list" aria-label={t("Top 5 Process+ hitters", "前 5 名 Process+ 打者")}>
+        {top5.map((row, idx) => {
+          const isSelected = activeRow && String(activeRow.batter_id) === String(row.batter_id);
+          return (
+            <button
+              key={row.batter_id}
+              type="button"
+              role="listitem"
+              className={`mlb-ace-pill ${isSelected ? "is-selected" : ""}`}
+              onClick={() => handleSelect(row, true)}
+            >
+              <span className="mlb-ace-pill__rank">#{idx + 1}</span>
+              <PlayerAvatar
+                playerId={row.batter_id}
+                name={row.batter_name}
+                team={row.team}
+                size="sm"
+                priority={idx < 2}
+              />
+              <span className="mlb-ace-pill__meta">
+                <strong>{row.batter_name}</strong>
+                <small>
+                  P+ {Number(row.process_plus).toFixed(1)} · D+ {Number(row.decision_plus).toFixed(0)} · PW+ {Number(row.power_plus).toFixed(0)}
+                </small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mlb-quadrant__body">
+        <div className="mlb-quadrant__chart">
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            className="mlb-quadrant__svg"
+            role="img"
+            aria-label={t(
+              `Bat speed versus SEAGER Decision+ scatter plot for top ${validRows.length} qualified hitters (${windowLabel})`,
+              `前 ${validRows.length} 名達標打者之揮棒速度對 SEAGER Decision+ 四象限散佈圖（${windowLabel}）`
+            )}
+          >
+            <defs>
+              {top5.map((row) => {
+                const cx = mapX(Number(row.avg_bat_speed));
+                const cy = mapY(Number(row.decision_plus));
+                return (
+                  <clipPath key={`hitter-clip-${row.batter_id}`} id={`hitter-quad-clip-${row.batter_id}`}>
+                    <circle cx={cx} cy={cy} r="13" />
+                  </clipPath>
+                );
+              })}
+            </defs>
+
+            {/* Quadrant shaded elite zone (Bat Speed >= 71.5 mph & Decision+ >= 100) */}
+            <rect
+              x={avgX}
+              y={pad.top}
+              width={Math.max(0, W - pad.right - avgX)}
+              height={Math.max(0, avgY - pad.top)}
+              fill="#1f7a4d"
+              fillOpacity="0.06"
+            />
+            <rect x={pad.left} y={pad.top} width={plotW} height={plotH} fill="none" stroke="#1b1b1a" strokeWidth="1" />
+
+            {/* 71.5 mph / 100 Decision+ Crosshairs */}
+            <line x1={avgX} y1={pad.top} x2={avgX} y2={H - pad.bottom} stroke="#1b1b1a" strokeOpacity="0.35" strokeDasharray="4 4" />
+            <line x1={pad.left} y1={avgY} x2={W - pad.right} y2={avgY} stroke="#1b1b1a" strokeOpacity="0.35" strokeDasharray="4 4" />
+
+            {/* 4 Editorial Quadrant Labels */}
+            <text x={W - pad.right - 6} y={pad.top + 14} textAnchor="end" className="mlb-svg-quad-label mlb-svg-quad-label--elite">
+              {t("ELITE SPEED + DISCIPLINE", "頂級揮速＋選球")}
+            </text>
+            <text x={pad.left + 6} y={pad.top + 14} textAnchor="start" className="mlb-svg-quad-label">
+              {t("DISCIPLINED CONTACT", "選球控棒型")}
+            </text>
+            <text x={W - pad.right - 6} y={H - pad.bottom - 8} textAnchor="end" className="mlb-svg-quad-label">
+              {t("AGGRESSIVE POWER", "侵略長打型")}
+            </text>
+            <text x={pad.left + 6} y={H - pad.bottom - 8} textAnchor="start" className="mlb-svg-quad-label">
+              {t("CONTACT-LEAN", "保守接觸型")}
+            </text>
+            <text x={avgX + 4} y={H - pad.bottom - 18} className="mlb-svg-micro">71.5 MPH</text>
+            <text x={pad.left + 4} y={avgY - 4} className="mlb-svg-micro">100</text>
+
+            {/* Non-top-5 dots */}
+            {validRows
+              .filter((row) => !top5Ids.has(String(row.batter_id)))
+              .map((row) => {
+                const cx = mapX(Number(row.avg_bat_speed));
+                const cy = mapY(Number(row.decision_plus));
+                const isSelected = activeRow && String(activeRow.batter_id) === String(row.batter_id);
+                return (
+                  <circle
+                    key={row.batter_id}
+                    cx={cx}
+                    cy={cy}
+                    r={isSelected ? 7.5 : 4.8}
+                    fill={isSelected ? "#b31b2c" : teamAccentColor(row.team)}
+                    fillOpacity={isSelected ? 1 : 0.72}
+                    stroke="#f7f7f5"
+                    strokeWidth={isSelected ? 2 : 1}
+                    className="mlb-quad-dot"
+                    onMouseEnter={() => handleSelect(row, false)}
+                    onClick={() => handleSelect(row, true)}
+                  />
+                );
+              })}
+
+            {/* Top-5 ESPN Headshot Medallions */}
+            {top5.map((row) => {
+              const cx = mapX(Number(row.avg_bat_speed));
+              const cy = mapY(Number(row.decision_plus));
+              const isSelected = activeRow && String(activeRow.batter_id) === String(row.batter_id);
+              const imgUrl = mlbHeadshotUrl(row.batter_id, 120);
+              return (
+                <g
+                  key={`hitter-medallion-${row.batter_id}`}
+                  className={`mlb-quad-medallion ${isSelected ? "is-selected" : ""}`}
+                  onMouseEnter={() => handleSelect(row, false)}
+                  onClick={() => handleSelect(row, true)}
+                >
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={isSelected ? 15.5 : 13.5}
+                    fill="#f7f7f5"
+                    stroke={isSelected ? "#b31b2c" : teamAccentColor(row.team)}
+                    strokeWidth={isSelected ? 2.6 : 1.8}
+                  />
+                  {imgUrl ? (
+                    <image
+                      href={imgUrl}
+                      x={cx - 14}
+                      y={cy - 13}
+                      width="28"
+                      height="26"
+                      preserveAspectRatio="xMidYMin slice"
+                      clipPath={`url(#hitter-quad-clip-${row.batter_id})`}
+                    />
+                  ) : (
+                    <text x={cx} y={cy + 3.5} textAnchor="middle" className="mlb-svg-micro" fill={teamAccentColor(row.team)}>
+                      {playerInitials(row.batter_name)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Axis Titles */}
+            <text x={pad.left + plotW / 2} y={H - 8} textAnchor="middle" className="mlb-svg-axis-label">
+              {t("Avg Bat Speed (mph · 71.5 = MLB avg)", "平均揮棒速度（mph · 71.5 = MLB 平均）")}
+            </text>
+            <text
+              x={14}
+              y={pad.top + plotH / 2}
+              textAnchor="middle"
+              transform={`rotate(-90 14 ${pad.top + plotH / 2})`}
+              className="mlb-svg-axis-label"
+            >
+              {t("SEAGER Decision+ (100 = avg)", "SEAGER Decision+（100 = 平均）")}
+            </text>
+          </svg>
+          <p className="mlb-quadrant__window">{windowLabel}</p>
+        </div>
+
+        {activeRow && (
+          <aside className="mlb-quadrant__spotlight" aria-live="polite">
+            <div className="mlb-quadrant__spotlight-head">
+              <PlayerAvatar
+                playerId={activeRow.batter_id}
+                name={activeRow.batter_name}
+                team={activeRow.team}
+                size="lg"
+              />
+              <div>
+                <p className="mlb-quadrant__kicker">
+                  {t(`Rank #${activeRow._rank} Process+`, `Process+ 第 ${activeRow._rank} 名`)}
+                </p>
+                <h4>{activeRow.batter_name}</h4>
+                <div className="mlb-quadrant__sub">
+                  <TeamBadge team={activeRow.team} size={16} />
+                  <span>
+                    {t(`Bats ${activeRow.bats || "—"}`, `${activeRow.bats || "—"}打`)} · {Number(activeRow.pitches).toLocaleString("en-US")} {t("pitches", "球")}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <dl className="mlb-quadrant__stats">
+              <div>
+                <dt>Process+</dt>
+                <dd className="is-highlight">{Number(activeRow.process_plus).toFixed(1)}</dd>
+              </div>
+              <div>
+                <dt>Decision+</dt>
+                <dd>{Number(activeRow.decision_plus).toFixed(1)}</dd>
+              </div>
+              <div>
+                <dt>Contact+</dt>
+                <dd>{Number(activeRow.contact_plus).toFixed(1)}</dd>
+              </div>
+              <div>
+                <dt>Power+</dt>
+                <dd>{Number(activeRow.power_plus).toFixed(1)}</dd>
+              </div>
+            </dl>
+            <dl className="mlb-quadrant__substats">
+              <div>
+                <dt>{t("Bat Speed", "揮棒速度")}</dt>
+                <dd>{fmtMph(activeRow.avg_bat_speed)}</dd>
+              </div>
+              <div>
+                <dt>{t("Attack Angle", "揮棒仰角")}</dt>
+                <dd>{fmtDeg(activeRow.avg_attack_angle)}</dd>
+              </div>
+              <div>
+                <dt>{t("Pull-Air%", "拉打飛球率")}</dt>
+                <dd>{fmtPct(activeRow.pull_air_rate)}</dd>
+              </div>
+              <div>
+                <dt>{t("Sel. Aggr.", "精準出棒")}</dt>
+                <dd>{fmtPct(activeRow.selective_aggression)}</dd>
+              </div>
+              <div>
+                <dt>{t("Bad Chase", "壞球追打")}</dt>
+                <dd>{fmtPct(activeRow.bad_chase_rate)}</dd>
+              </div>
+            </dl>
+            <p className="mlb-quadrant__hint">
+              {windowLabel} · {t(
+                "Click any hitter to inspect their full 5x5 evidence card below.",
+                "點擊任一打者可同步檢視下方完整 5×5 證據卡。"
+              )}
+            </p>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

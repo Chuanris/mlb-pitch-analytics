@@ -1023,6 +1023,91 @@
   fill: #272724;
 }
 
+/* Hitters Process+ Quadrant Substats & Detail Strip */
+.mlb-quadrant__window {
+  margin: 8px 0 0;
+  text-align: right;
+  font: 600 10.5px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  color: var(--gdi-muted);
+}
+
+.mlb-quadrant__substats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px dashed #d4d2cc;
+}
+
+.mlb-quadrant__substats dt {
+  font: 600 9.5px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  text-transform: uppercase;
+  color: var(--gdi-muted);
+}
+
+.mlb-quadrant__substats dd {
+  margin: 3px 0 0;
+  font: 700 13px/1.1 "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--gdi-ink);
+}
+
+.mlb-hitter-process-strip {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid #dedcd6;
+  border-top: 2px solid var(--gdi-ink, #101010);
+}
+
+.mlb-hitter-process-strip__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mlb-hitter-process-strip__kicker {
+  font: 700 10.5px/1 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--statcast-green);
+}
+
+.mlb-hitter-process-strip__window {
+  font: 500 11px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-hitter-process-strip__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.mlb-hitter-process-strip__grid dt {
+  font: 600 10px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  text-transform: uppercase;
+  color: var(--gdi-muted);
+}
+
+.mlb-hitter-process-strip__grid dd {
+  margin: 4px 0 0;
+  font: 700 15px/1.1 "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--gdi-ink);
+}
+
+.mlb-hitter-process-strip__grid dd.is-highlight {
+  color: var(--statcast-green);
+}
+
 @media (max-width: 960px) {
   .mlb-spotlight-strip {
     grid-template-columns: minmax(0, 1fr);
@@ -1032,6 +1117,9 @@
   }
   .mlb-forest-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .mlb-hitter-process-strip__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -1044,5 +1132,11 @@
   }
   .mlb-k-range-bar {
     grid-column: 1 / -1;
+  }
+  .mlb-hitter-process-strip__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mlb-quadrant__substats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

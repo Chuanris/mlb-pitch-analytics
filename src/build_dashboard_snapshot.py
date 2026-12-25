@@ -27,6 +27,7 @@ POLICY_BACKTEST_QUERY_ID = "policy_backtest"
 CAUSAL_STUDY_QUERY_ID = "causal_study"
 FANTASY_RADAR_QUERY_ID = "fantasy_pitcher_radar"
 STREAM_PLANNER_QUERY_ID = "matchup_stream_planner"
+HITTER_PROCESS_QUERY_ID = "hitter_process_profiles"
 
 PRESERVED_LIVE_QUERIES = frozenset(
     {
@@ -449,6 +450,79 @@ def stuff_location_leaderboard_rows(outputs_dir: Path, top_n: int = 50) -> list[
     return dataframe_rows(frame)
 
 
+HITTER_PROCESS_DEFAULT_WINDOW = "2026 Season (through 2026-09-22)"
+
+
+def hitter_process_profile_rows(outputs_dir: Path) -> list[dict]:
+    path = outputs_dir / "predictions" / "hitter_process_leaderboard.csv"
+    if not path.is_file():
+        return []
+    manifest_path = outputs_dir / "models" / "hitter_process_manifest.json"
+    window_label = HITTER_PROCESS_DEFAULT_WINDOW
+    if manifest_path.is_file():
+        try:
+            manifest = load_json(manifest_path)
+            if manifest.get("leaderboard_window"):
+                window_label = str(manifest["leaderboard_window"])
+        except Exception:
+            pass
+
+    frame = pd.read_csv(path, dtype={"batter_id": "Int64"})
+    if frame.empty:
+        return []
+
+    sort_cols = [c for c in ("process_plus", "pitches", "batter_id") if c in frame.columns]
+    if sort_cols:
+        ascending = [c == "batter_id" for c in sort_cols]
+        frame = frame.sort_values(sort_cols, ascending=ascending, na_position="last")
+
+    def _opt_int(val):
+        return None if pd.isna(val) else int(val)
+
+    def _opt_float(val, digits: int):
+        return None if pd.isna(val) else round(float(val), digits)
+
+    def _opt_str(val):
+        return None if pd.isna(val) else str(val)
+
+    def _opt_bool(val) -> bool:
+        if pd.isna(val):
+            return False
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in {"true", "1", "yes"}
+        return bool(val)
+
+    rows: list[dict] = []
+    for record in frame.to_dict(orient="records"):
+        rows.append(
+            {
+                "batter_id": _opt_int(record.get("batter_id")),
+                "batter_name": _opt_str(record.get("batter_name")),
+                "team": _opt_str(record.get("team")),
+                "bats": _opt_str(record.get("bats")),
+                "pitches": _opt_int(record.get("pitches")),
+                "swings": _opt_int(record.get("swings")),
+                "bbe": _opt_int(record.get("bbe")),
+                "decision_plus": _opt_float(record.get("decision_plus"), 1),
+                "contact_plus": _opt_float(record.get("contact_plus"), 1),
+                "power_plus": _opt_float(record.get("power_plus"), 1),
+                "process_plus": _opt_float(record.get("process_plus"), 1),
+                "avg_bat_speed": _opt_float(record.get("avg_bat_speed"), 1),
+                "avg_swing_length": _opt_float(record.get("avg_swing_length"), 1),
+                "avg_attack_angle": _opt_float(record.get("avg_attack_angle"), 1),
+                "pull_air_rate": _opt_float(record.get("pull_air_rate"), 3),
+                "squared_up_rate": _opt_float(record.get("squared_up_rate"), 3),
+                "selective_aggression": _opt_float(record.get("selective_aggression"), 3),
+                "bad_chase_rate": _opt_float(record.get("bad_chase_rate"), 3),
+                "qualified_leaderboard": _opt_bool(record.get("qualified_leaderboard")),
+                "window_label": window_label,
+            }
+        )
+    return rows
+
+
 POLICY_LABELS = {
     "naive_observed_k": "Naive observed K",
     "heuristic_stream_score": "Heuristic stream score",
@@ -763,8 +837,8 @@ def hitter_queries(
             result[key]['source']['files'].append('outputs/hitters/evaluation_manifest.json')
             result[key]['source']['tables'] = []
             result[key]['source']['metricDefinitions'][0].update(
-                definition='Three chronological holdout weeks evaluated after tuning Method-of-Moments EB prior_n and recent weight on earlier validation windows. Results are conditional on observed future playing time.',
-                formula='MAE = mean(abs(prior rate * actual future PA or AB - observed next-week count)). Categories adopt Empirical Bayes shrinkage only when earlier chronological validation MAE improves over naive season pace; otherwise naive season pace is retained. Eligibility uses season PA >=100 and recent30 PA >=30 at each origin; zero-future-PA players are excluded.')
+                definition='Three chronological holdout weeks comparing Naive Season, League Empirical Bayes, and Conditional Empirical Bayes (shrinking toward Ridge-predicted Decision+/Contact+/Power+ process priors) after tuning on earlier validation windows. Results are conditional on observed future playing time.',
+                formula='MAE = mean(abs(prior rate * actual future PA or AB - observed next-week count)). Three-way validation gate selects among Naive Season, League EB, and Conditional EB (process-prior shrinkage) per category on earlier chronological validation windows; categories adopt EB only when validation MAE beats naive season pace. Eligibility uses season PA >=100 and recent30 PA >=30 at each origin; zero-future-PA players are excluded.')
     return result
 
 
@@ -821,6 +895,7 @@ def build_snapshot(
     prediction_rows = latest_pitch_prediction_rows(outputs_dir) if mode == "full" else []
     diagnostics_rows = model_diagnostics_rows(outputs_dir) if mode == "full" else []
     stuff_location_rows = stuff_location_leaderboard_rows(outputs_dir, top_n=50) if mode == "full" else []
+    hitter_process_rows = hitter_process_profile_rows(outputs_dir) if mode == "full" else []
     policy_rows = policy_backtest_rows(outputs_dir) if mode == "full" else []
     causal_rows = causal_study_rows(outputs_dir) if mode == "full" else []
     fantasy_rows = fantasy_pitcher_radar_rows(outputs_dir) if mode == "full" else []
@@ -1051,6 +1126,38 @@ def build_snapshot(
                     ],
                 },
             },
+            HITTER_PROCESS_QUERY_ID: {
+                "rows": hitter_process_rows,
+                "source": {
+                    "label": "Hitter Process+ profiles: SEAGER Decision+, Contact+, and Power+ with Statcast bat tracking",
+                    "tables": ["gold.training_hitter_process"],
+                    "files": [
+                        "outputs/predictions/hitter_process_leaderboard.csv",
+                        "outputs/models/hitter_process_manifest.json",
+                    ],
+                    "filters": [
+                        "2026 Season (through 2026-09-22); includes batters with >= 50 seen pitches, with qualified_leaderboard=true at >= 200 pitches.",
+                        "League mean = 100 and +10 points = 1 standard deviation better than league average across qualified hitters.",
+                        "Decision+ (SEAGER-style pitch selection run value), Contact+ (swing contact above pitch/bat-tracking expectation), Power+ (expected xwOBAcon from swing mechanics and prior history), and Process+ composite.",
+                    ],
+                    "metricDefinitions": [
+                        {
+                            "label": "Decision+ / Contact+ / Power+ / Process+",
+                            "definition": "Standardized hitter process grades (100 = league mean, +10 = +1 SD) separating pitch selection, bat-to-ball contact skill, and batted-ball power mechanics.",
+                            "formula": "Empirical-Bayes shrunk batter residuals standardized to 100 + 10 * z on qualified batters; Process+ combines Decision+, Contact+, and Power+.",
+                            "componentIds": ["hitters-process-quadrant", "hitters-detail"],
+                            "sourceLineage": [
+                                {
+                                    "files": [
+                                        "outputs/predictions/hitter_process_leaderboard.csv",
+                                        "outputs/models/hitter_process_manifest.json",
+                                    ]
+                                }
+                            ],
+                        }
+                    ],
+                },
+            },
             POLICY_BACKTEST_QUERY_ID: {
                 "rows": policy_rows,
                 "source": {
@@ -1275,6 +1382,7 @@ def main(argv: list[str] | None = None) -> None:
         f"; {len(snapshot['queries'][PITCH_PREDICTIONS_QUERY_ID]['rows']):,} latest prediction rows"
         f"; {len(snapshot['queries'][MODEL_DIAGNOSTICS_QUERY_ID]['rows']):,} diagnostics rows"
         f"; {len(snapshot['queries'][STUFF_LOCATION_QUERY_ID]['rows']):,} stuff/location rows"
+        f"; {len(snapshot['queries'][HITTER_PROCESS_QUERY_ID]['rows']):,} hitter process rows"
         f"; {len(snapshot['queries'][POLICY_BACKTEST_QUERY_ID]['rows']):,} policy rows"
         f"; {len(snapshot['queries'][CAUSAL_STUDY_QUERY_ID]['rows']):,} causal rows"
         f"; {len(snapshot['queries'][FANTASY_RADAR_QUERY_ID]['rows']):,} fantasy radar rows"

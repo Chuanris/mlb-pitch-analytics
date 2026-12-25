@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { DataComponent, DataTable, useDataApp } from '../../data-app-public.jsx';
 import { CATEGORIES, PRIORITIES, finite, isFresh, openGames, rankHitters, replacementDelta, combinedAverage, hitterSignals, matchHitterNames } from './hitter-analysis.js';
 import PlayerAvatar, { TeamBadge, teamAccentColor } from './PlayerAvatar.jsx';
-import { ContactQualityMeter } from './BaseballVisuals.jsx';
+import { ContactQualityMeter, HitterProcessQuadrant } from './BaseballVisuals.jsx';
 import './hitters.css';
 
 const POOL_KEY='mlb-fantasy-hitter-pool-v1';
@@ -22,6 +22,8 @@ export default function HitterWorkspace({language}) {
     .map(g=>[`${g.game_pk}:${g.team}`,g])).values()],[rows]);
   const metadata=useMemo(()=>reviewedRows('hitter_metadata')[0],[reviewedRows]);
   const evaluation=useMemo(()=>reviewedRows('hitter_validation'),[reviewedRows]);
+  const processProfiles=useMemo(()=>reviewedRows('hitter_process_profiles'),[reviewedRows]);
+  const processById=useMemo(()=>new Map(processProfiles.map(r=>[String(r.batter_id),r])),[processProfiles]);
   const zh=language==='zh-TW', t=(en,cn)=>zh?cn:en;
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer);},[]);
@@ -47,9 +49,19 @@ export default function HitterWorkspace({language}) {
     && (scope==='all'||statusOf(row)===scope) && row.batter_name.toLowerCase().includes(search.trim().toLowerCase()));
   const shortlist=fresh&&targetValid?filtered.filter(r=>r.priority_score!==null&&statusOf(r)!=='unavailable').slice(0,5):[];
   const selected=plans.find(r=>String(r.batter_id)===selectedId)||shortlist[0]||filtered[0];
+  const selectedProcess=selected?processById.get(String(selected.batter_id))||null:null;
   const incumbent=plans.find(r=>String(r.batter_id)===incumbentId&&r.batter_id!==selected?.batter_id);
   const delta=selected&&incumbent?replacementDelta(selected,incumbent):null;
   const options=[...plans].sort((a,b)=>a.batter_name.localeCompare(b.batter_name));
+  const handleSelectQuadrantBatter=(batterId)=>{
+    const match=plans.find(r=>String(r.batter_id)===String(batterId));
+    if(match)setSelectedId(String(match.batter_id));
+  };
+  const labelValidationMethod=(method)=>({
+    eb_conditional:t('Conditional EB','條件 EB'),
+    eb_league:t('League EB','聯盟 EB'),
+    naive_season:t('Naive Season','球季原值'),
+  }[method]||method||'—');
   const localDate=value=>new Intl.DateTimeFormat(zh?'zh-TW':'en-US',{month:'short',day:'numeric',weekday:'short',timeZone:'UTC'}).format(new Date(`${value}T12:00:00Z`));
   const mark=(id,value)=>{
     const next={...pool,[id]:value};setPool(next);
@@ -128,6 +140,11 @@ export default function HitterWorkspace({language}) {
         <p className="hitters-reason">{t('Selected-date pace','所選日期估值')}: {dec(row.planned_r)} R · {dec(row.planned_rbi)} RBI · AVG {dec(row.planned_avg,3)}. {signalText(hitterSignals(row).find(s=>s==='role_down')||hitterSignals(row)[0],row)}</p>
       </li>)}</ol>:<p role="status">{t('No automatic shortlist for these settings. Select an open day and a nonzero category weight, or broaden your filters. Players without enough evidence remain in the lookup below.','目前設定沒有自動候選。請選空缺日與非零類別權重，或放寬篩選；證據不足的球員仍可在下方查閱。')}</p>}
     </DataComponent>
+    {processProfiles.length>0&&<DataComponent variant="card" id="hitters-process-quadrant" queryId="hitter_process_profiles" sourceRows={processProfiles} kind="chart"
+      title={t('Hitter Process+ Quadrant · Bat Speed vs SEAGER Decision+','打者 Process+ 四象限 · 揮棒速度對 SEAGER 選球決策')}
+      description={t('Top 50 qualified hitters (200+ pitches) separating swing speed from pitch-selection value. 100 = league average; +10 = +1 SD.','前 50 名達標打者（200 球以上），拆解揮棒速度與選球價值；100 為聯盟平均，+10 為 +1 標準差。')}>
+      <HitterProcessQuadrant rows={processProfiles} language={language} onSelectBatter={handleSelectQuadrantBatter} />
+    </DataComponent>}
     <div className="hitters-controls hitters-player-picker"><label>{t('Inspect hitter','檢視打者')}<select id="hitter-detail-select" value={selected?.batter_id||''} onChange={e=>setSelectedId(e.target.value)}>{options.map(row=><option key={row.batter_id} value={row.batter_id}>{row.batter_name} · {row.team}</option>)}</select></label>
       {selected&&<label>{t('Mark availability in your league','標記你聯盟的可用狀態')}<select id="hitter-mark-pool" value={statusOf(selected)} onChange={e=>mark(selected.batter_id,e.target.value)}>{poolValues.map(p=><option key={p} value={p}>{labelStatus(p)}</option>)}</select></label>}
     </div>
@@ -154,6 +171,21 @@ export default function HitterWorkspace({language}) {
             language={language}
           />
         </div>
+        {selectedProcess&&<div className="mlb-hitter-process-strip" aria-label={t('Hitter Process+ profile','打者 Process+ 剖面')}>
+          <div className="mlb-hitter-process-strip__head">
+            <span className="mlb-hitter-process-strip__kicker">{t('Process+ Profile','Process+ 過程評分')}</span>
+            <span className="mlb-hitter-process-strip__window">{selectedProcess.window_label||'2026 Season (through 2026-09-22)'}</span>
+          </div>
+          <dl className="mlb-hitter-process-strip__grid">
+            <div><dt>Process+</dt><dd className="is-highlight">{dec(selectedProcess.process_plus,1)}</dd></div>
+            <div><dt>Decision+</dt><dd>{dec(selectedProcess.decision_plus,1)}</dd></div>
+            <div><dt>Contact+</dt><dd>{dec(selectedProcess.contact_plus,1)}</dd></div>
+            <div><dt>Power+</dt><dd>{dec(selectedProcess.power_plus,1)}</dd></div>
+            <div><dt>{t('Bat Speed','揮棒速度')}</dt><dd>{finite(selectedProcess.avg_bat_speed)?`${dec(selectedProcess.avg_bat_speed,1)} mph`:'—'}</dd></div>
+            <div><dt>{t('Attack Angle','揮棒仰角')}</dt><dd>{finite(selectedProcess.avg_attack_angle)?`${dec(selectedProcess.avg_attack_angle,1)}°`:'—'}</dd></div>
+            <div><dt>{t('Pull-Air%','拉打飛球率')}</dt><dd>{pct(selectedProcess.pull_air_rate)}</dd></div>
+          </dl>
+        </div>}
         <ul className="hitters-signals">{hitterSignals(selected).map(code=><li key={code}>{signalText(code,selected)}</li>)}</ul>
         <p className="hitters-note">{t('30-day official totals','30 日官方實績')}: {selected.pa_30} PA · {selected.r_30} R · {selected.hr_30} HR · {selected.rbi_30} RBI · {selected.sb_30} SB · AVG {dec(selected.avg_30,3)}<br/>
           {t('Statcast PA / official PA','Statcast／官方 PA')}: {selected.statcast_pa_30??0} / {selected.pa_30} · {t('Last observed game','最後觀測出賽')}: {selected.last_seen||'—'}</p>
@@ -191,9 +223,9 @@ export default function HitterWorkspace({language}) {
     <DataComponent variant="card" id="hitters-table" queryId="fantasy_hitters" sourceRows={rows.filter(r=>filtered.some(p=>p.batter_id===r.batter_id))} displayRows={filtered.map(r=>({batter_name:r.batter_name,team:r.team,position:r.position,pa:r.pa_30,r:r.r_30,hr:r.hr_30,rbi:r.rbi_30,sb:r.sb_30,avg:dec(r.avg_30,3),status:labelStatus(statusOf(r))}))} kind="table" title={t('Official 30-day results · all matching hitters','官方近 30 日實績 · 所有符合篩選的打者')}>
       <DataTable rows={filtered.map(r=>({batter_name:r.batter_name,team:r.team,position:r.position,pa:r.pa_30,r:r.r_30,hr:r.hr_30,rbi:r.rbi_30,sb:r.sb_30,avg:dec(r.avg_30,3),status:labelStatus(statusOf(r))}))} columns={['batter_name','team','position','pa','r','hr','rbi','sb','avg','status'].map(field=>({field,label:({batter_name:t('Hitter','打者'),team:t('Team','球隊'),position:t('Position','守位'),status:t('Your label','你的標記')})[field]||field.toUpperCase()}))} pageSize={10}/>
     </DataComponent>
-    <DataComponent variant="card" id="hitters-validation" queryId="hitter_validation" sourceRows={evaluation} kind="table" title={t('Does recency actually help?','近期加權真的有幫助嗎？')}>
-      <p className="hitters-note">{t('Three chronological weeks; candidates chosen only from prior statistics. Errors use actual future PA/AB to isolate rate quality. This does not validate playing time, lineup choices or waiver gains. Lower MAE is better; H checks hits, not team AVG.','使用三個跨時間週期，候選只依當時已知統計選出；以實際未來 PA／AB 隔離速率誤差。此檢查不驗證出賽量、排陣或補人收益。MAE 越低越好；H 評估安打數，非球隊 AVG。')}</p>
-      <DataTable rows={evaluation.map(r=>({...r,season:dec(r.season_mae,3),recent:dec(r.smoothed_mae,3),change:signed(r.smoothed_mae-r.season_mae,3)}))} columns={[{field:'metric',label:t('Category','類別')},{field:'player_weeks',label:t('Player-weeks','球員週')},{field:'season',label:t('Season MAE','球季 MAE')},{field:'recent',label:t('Smoothed MAE','近期平滑 MAE')},{field:'change',label:t('Error change','誤差增減')}]} />
+    <DataComponent variant="card" id="hitters-validation" queryId="hitter_validation" sourceRows={evaluation} kind="table" title={t('Does recency or Process+ shrinkage help?','近期加權或 Process+ 貝氏收縮真的有幫助嗎？')}>
+      <p className="hitters-note">{t('Three chronological holdout weeks comparing Naive Season, League Empirical Bayes, and Conditional Empirical Bayes (shrinking toward Decision+/Contact+/Power+ process priors). Errors use actual future PA/AB to isolate rate quality; lower MAE is better.','使用三個跨時間保留週，比較球季原值、聯盟 EB 與條件 EB（朝 Decision+／Contact+／Power+ 過程先驗收縮）。以實際未來 PA／AB 隔離速率誤差，MAE 越低越好。')}</p>
+      <DataTable rows={evaluation.map(r=>({...r,season:dec(r.season_mae,3),league_eb:dec(r.eb_league_mae,3),cond_eb:dec(r.eb_conditional_mae??r.smoothed_mae,3),selected:labelValidationMethod(r.selected_method||(r.adopted_eb?'eb_league':'naive_season'))}))} columns={[{field:'metric',label:t('Category','類別')},{field:'player_weeks',label:t('Player-weeks','球員週')},{field:'season',label:t('Naive Season','球季原值 MAE')},{field:'league_eb',label:t('League EB','聯盟 EB MAE')},{field:'cond_eb',label:t('Conditional EB','條件 EB MAE')},{field:'selected',label:t('Selected','入選方法')}]} />
       <p className="hitters-note">{evaluation[0]?.windows||t('No chronological rate diagnostic has been generated yet.','尚未產生跨時間速率檢查。')}</p>
     </DataComponent>
     <DataComponent id="hitters-method" queryId="hitter_metadata" sourceRows={metadata?[metadata]:[]} kind="text" title={t('How to use this responsibly','如何解讀建議')}>
