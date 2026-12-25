@@ -18,6 +18,14 @@ import { summarizePitches, pitchLabAnalysis, EMPTY_PITCH_LAB } from "./pitch-ana
 import PitcherComparison from "./PitcherComparison.jsx";
 import DraftBoard from "./DraftBoard.jsx";
 import HitterWorkspace from "./HitterWorkspace.jsx";
+import PlayerAvatar, { TeamBadge } from "./PlayerAvatar.jsx";
+import {
+  CausalForestDiagram,
+  HeaderPitchFlowSvg,
+  StrikeZoneVisual,
+  StuffLocationQuadrant,
+} from "./BaseballVisuals.jsx";
+import "./visuals.css";
 
 import { mlbTeamLogos } from "../assets/team-logos.js";
 import { localizeChart, localizeColumns, translateDashboard } from "./i18n.js";
@@ -1377,6 +1385,7 @@ export function DashboardContent() {
   return <article className="page mlb-dashboard" lang={language}>
     <a className="mlb-skip-link" href="#mlb-workspace-panel">{t("Skip to dashboard evidence")}</a>
     <header className="mlb-command-header">
+      <HeaderPitchFlowSvg />
       <div className="mlb-command-brand" aria-label="Pitch Index, MLB pitch analytics">
         <span className="mlb-command-monogram" aria-hidden="true">PI</span>
         <div><h1>PITCH / INDEX</h1><p>MLB PITCH ANALYTICS · {analysis.lastDate ? `REVIEWED THROUGH ${analysis.lastDate}` : "REVIEWED DATA"}</p></div>
@@ -1427,10 +1436,13 @@ export function DashboardContent() {
             </li>}
             {gameDayRows.map((row, index) => <li className="mlb-matchup-row" key={streamSlotKey(row)}>
               <span className="mlb-matchup-rank" aria-label={`${t("Rank")} ${index + 1}`}>{String(index + 1).padStart(2, "0")}</span>
-              <div className="mlb-matchup-identity">
-                <strong>{row.pitcher_name}</strong>
-                <span>{row.pitcher_team} {language === "zh-TW" ? "對" : "vs"} {row.opponent_team}</span>
-                <small>{row.game_time_display} · {row.venue_name || t("Venue pending")}</small>
+              <div className="mlb-matchup-identity-wrap">
+                <PlayerAvatar playerId={row.pitcher_id} name={row.pitcher_name} team={row.pitcher_team} size="sm" priority={index < 2} />
+                <div className="mlb-matchup-identity">
+                  <strong>{row.pitcher_name}</strong>
+                  <span>{row.pitcher_team} {language === "zh-TW" ? "對" : "vs"} <TeamBadge team={row.opponent_team} size={14} /></span>
+                  <small>{row.game_time_display} · {row.venue_name || t("Venue pending")}</small>
+                </div>
               </div>
               <dl className="mlb-matchup-signals">
                 <div><dt>{t("Fit")}</dt><dd>{row.personalized_fit_display}</dd></div>
@@ -1512,7 +1524,10 @@ export function DashboardContent() {
           className="mlb-game-day-pool">
           <div className="mlb-game-day-pool__list" role="list" data-reviewed-rows>
             {streamAnalysis.poolCandidates.slice(0, 5).map((row) => <article role="listitem" key={String(row.pitcher_id)}>
-              <div><strong>{row.pitcher_name}</strong><span>{row.pitcher_team} · {t("Fit")} {row.personalized_fit_display}</span></div>
+              <div className="mlb-pool-item-who">
+                <PlayerAvatar playerId={row.pitcher_id} name={row.pitcher_name} team={row.pitcher_team} size="xs" />
+                <div><strong>{row.pitcher_name}</strong><span>{row.pitcher_team} · {t("Fit")} {row.personalized_fit_display}</span></div>
+              </div>
               <button type="button" onClick={() => setPlayerPoolStatus(row.pitcher_id, "Watchlist")}
                 aria-pressed={row.player_pool_status_key === "Watchlist"}>
                 {row.player_pool_status_key === "Watchlist" ? t("Watching") : t("Watch")}
@@ -1562,9 +1577,12 @@ export function DashboardContent() {
               </p>}
               {streamAnalysis.classifiedRows.map((row) => <article className="mlb-player-pool__row" role="listitem"
                 key={String(row.pitcher_id)}>
-                <div>
-                  <strong>{row.pitcher_name}</strong>
-                  <span>{row.pitcher_team} · {language === "zh-TW" ? "對" : "vs"} {row.opponent_team} · {row.game_date}</span>
+                <div className="mlb-pool-item-who">
+                  <PlayerAvatar playerId={row.pitcher_id} name={row.pitcher_name} team={row.pitcher_team} size="xs" />
+                  <div>
+                    <strong>{row.pitcher_name}</strong>
+                    <span>{row.pitcher_team} · {language === "zh-TW" ? "對" : "vs"} {row.opponent_team} · {row.game_date}</span>
+                  </div>
                 </div>
                 <div className="mlb-player-pool__status">
                   <span>{row.player_pool_status}</span>
@@ -1631,8 +1649,13 @@ export function DashboardContent() {
                 <span className="mlb-insight-type">{t(row.insightType)}</span>
                 <span className="mlb-research-action">{t(row.research_action)}</span>
               </div>
-              <h3>{row.pitcher_name}</h3>
-              <p className="mlb-insight-identity">{row.pitcher_team} · {t(row.role_hint)}</p>
+              <div className="mlb-insight-head">
+                <PlayerAvatar playerId={row.pitcher_id} name={row.pitcher_name} team={row.pitcher_team} size="md" />
+                <div>
+                  <h3>{row.pitcher_name}</h3>
+                  <p className="mlb-insight-identity"><TeamBadge team={row.pitcher_team} size={14} /> · {t(row.role_hint)}</p>
+                </div>
+              </div>
               <p className="mlb-insight-rationale">{row.rationale}</p>
               <dl className="mlb-insight-stats">
                 <div><dt>{t("Skill signal")}</dt><dd>{Number(row.fantasy_signal).toFixed(1)}</dd></div>
@@ -1729,6 +1752,7 @@ export function DashboardContent() {
             ? "未觸碰測試區間前 50 名達標投手之 Stuff+（球威物理）、Location+（進壘位置）與 Pitching+（綜合）評分；聯盟平均 = 100，+10 代表優於平均 1 個標準差（失分價值越低越好）。"
             : "Top 50 qualified pitchers in the untouched test window by Pitching+, separating release-physics Stuff+ and command Location+ (league average = 100; +10 = 1 SD better run prevention; negative RV/100 favors pitcher)."}
           className="mlb-prediction-table">
+          <StuffLocationQuadrant rows={stuffLocationSourceRows} language={language} />
           <DataTable rows={dsDiagnostics.stuffLocationRows} columns={localizedStuffLocationColumns}
             compactColumns={["rank", "pitches"]} compactNumbers={false} pageSize={10}
             label={t("Stuff+ / Location+ / Pitching+ Leaderboard")} />
@@ -1755,6 +1779,7 @@ export function DashboardContent() {
             ? `每週 Top-5 串流回測、2025 → 2026 選秀板權重驗證（${dsDiagnostics.draftMinPValue != null ? `與現行權重差異 p = ${dsDiagnostics.draftMinPValue.toFixed(3)}${dsDiagnostics.draftAllNonSignificant ? "，未達顯著故保留原權重" : ""}` : "對照現行權重"}），以及 ${dsDiagnostics.causalMatchedPairs ? `${dsDiagnostics.causalMatchedPairs} 組配對` : "配對"}新球種加入之 DiD / DR AIPW 因果估計與反證檢驗（${dsDiagnostics.allRefutationsPassed ? "全數通過" : "注意：負控制檢定未通過"}）。`
             : `Weekly K=5 streaming policy backtest, 2025 → 2026 Draft Board weight validation (${dsDiagnostics.draftMinPValue != null ? `differences vs current 40/25/20/15 weights are ${dsDiagnostics.draftAllNonSignificant ? "non-significant" : "significant"} at p = ${dsDiagnostics.draftMinPValue.toFixed(3)}` : "compared vs current 40/25/20/15 weights"}), and ${dsDiagnostics.causalMatchedPairs ? `${dsDiagnostics.causalMatchedPairs}-pair` : "matched"} pitch-addition causal DiD/AIPW estimators with falsification checks (${dsDiagnostics.allRefutationsPassed ? "all refutations passed" : "caution: negative-control refutation failed"}).`}
           className="mlb-prediction-table">
+          <CausalForestDiagram causalRows={causalSourceRows} language={language} />
           <DataTable rows={dsDiagnostics.policyCausalRows} columns={localizedPolicyCausalColumns}
             compactColumns={[]} compactNumbers={false} pageSize={10}
             label={t("Offline policy backtest & causal study")} />
@@ -1848,7 +1873,12 @@ export function DashboardContent() {
           kind="chart" chart={locationChart} sourceRows={locationSourceRows} displayRows={analysis.locationRows}
           description={t("Reviewed pitches in quarter-foot plate-location bins; locations beyond the displayed window are excluded.")}
           className="mlb-chart-card mlb-chart-card--tall">
-          <ChartRenderer spec={locationChart} rows={analysis.locationRows} height={330} {...chartProps("location-density")} />
+          <StrikeZoneVisual
+            locationRows={analysis.locationRows}
+            velocityRows={analysis.velocityWhiffRows}
+            batterStand={filters?.batterSide || "All"}
+            language={language}
+          />
         </DataComponent>
       </SortableItem>}
 
@@ -1857,6 +1887,22 @@ export function DashboardContent() {
           kind="table" sourceRows={sourceRows} displayRows={analysis.pitcherRows}
           description={language === "zh-TW" ? `目前篩選範圍內至少有 ${minimumPitches} 顆已審查投球的投手。${analysis.dateRange}。` : `Pitchers with at least ${minimumPitches} reviewed pitches in the current filtered scope. ${analysis.dateRange}.`}
           className="mlb-pitcher-table">
+          {analysis.pitcherRows.length > 0 && (
+            <div className="mlb-lab-roster" role="list" aria-label={language === "zh-TW" ? "篩選範圍內投球量前 5 名投手" : "Top filtered pitchers"}>
+              {analysis.pitcherRows.slice(0, 5).map((row) => (
+                <article className="mlb-lab-roster__card" role="listitem" key={String(row.pitcher_id || row.pitcher_name)}>
+                  <PlayerAvatar playerId={row.pitcher_id} name={row.pitcher_name} team={row.pitcher_team} size="sm" />
+                  <div>
+                    <strong>{row.pitcher_name}</strong>
+                    <span>
+                      {row.pitcher_team} · {row.pitcher_throws}HP · {Number(row.pitch_count).toLocaleString("en-US")} {language === "zh-TW" ? "球" : "P"}
+                      {hasNumber(row.whiff_rate) ? ` · ${(Number(row.whiff_rate) * 100).toFixed(1)}% ${language === "zh-TW" ? "揮空" : "whiff"}` : ""}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
           <DataTable rows={analysis.pitcherRows} columns={localizedPitcherColumns} compactColumns={["pitch_count"]}
             compactNumbers={false} pageSize={10} label={t("Reviewed pitcher comparison")} />
         </DataComponent>

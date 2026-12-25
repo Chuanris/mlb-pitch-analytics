@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { DataComponent, DataTable, useDataApp } from "../../data-app-public.jsx";
+import PlayerAvatar, { TeamBadge, teamAccentColor } from "./PlayerAvatar.jsx";
+import { StarterForecastRangePlot } from "./BaseballVisuals.jsx";
 
 function numeric(value) { return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)); }
 const decimal = (value, digits = 1) => numeric(value) ? Number(value).toFixed(digits) : "—";
@@ -48,6 +50,8 @@ export default function PitcherComparison({ language }) {
     league_mean:text("League mean", "聯盟先發平均"),
     recent_starts:text("Recent starts, adjusted for small samples", "近期先發平均（小樣本調整）"),
     workload_opponent:text("Workload and opponent", "工作量與對手調整"),
+    negbin_glm:text("Negative Binomial GLM + OOF pitch features", "負二項 GLM + OOF 投球特徵"),
+    gbdt_poisson_k:text("LightGBM Poisson + OOF pitch features", "LightGBM 卜瓦松 + OOF 投球特徵"),
   }[key] || key);
   const evaluationRows = evaluation.map(row=>({...row, model_label:modelName(row.model),
     selected_label:row.is_selected ? text("Selected on validation", "由驗證期選出") : "—",
@@ -75,6 +79,49 @@ export default function PitcherComparison({ language }) {
         </select>
       </label>)}
     </div>
+    {selected.length > 0 && (
+      <div className="mlb-h2h-grid" aria-label={text("Selected pitcher spotlight cards", "已選投手重點對照卡")}>
+        {selected.map((row, idx) => (
+          <article
+            key={row.pitcher_id}
+            className="mlb-h2h-card"
+            style={{ "--card-accent": teamAccentColor(row.pitcher_team) }}
+          >
+            <div className="mlb-h2h-card__head">
+              <PlayerAvatar
+                playerId={row.pitcher_id}
+                name={row.pitcher_name}
+                team={row.pitcher_team}
+                size="lg"
+                priority={idx < 2}
+              />
+              <div>
+                <h4>{row.pitcher_name}</h4>
+                <div className="mlb-h2h-card__sub">
+                  <TeamBadge team={row.pitcher_team} size={15} />
+                  <span>{decimal(row.pitches, 0)} {text("pitches", "球")}</span>
+                </div>
+              </div>
+            </div>
+            <dl className="mlb-h2h-card__metrics">
+              <div><dt>K−BB%</dt><dd>{percent(row.k_minus_bb_rate)}</dd></div>
+              <div><dt>xWhiff</dt><dd>{percent(row.expected_whiff_rate)}</dd></div>
+              <div><dt>{text("Velo", "球速")}</dt><dd>{decimal(row.avg_velocity)}</dd></div>
+            </dl>
+            <div className="mlb-h2h-card__forecast">
+              {numeric(row.predicted_k) ? (
+                <>
+                  <span>{text("Next start", "下場預測")}: <strong>{decimal(row.predicted_k)} K</strong> ({row.lower_k}–{row.upper_k} K) · {zh ? "對" : "vs"}{" "}</span>
+                  <TeamBadge team={row.opponent_team} size={14} />
+                </>
+              ) : (
+                <span>{text("Next probable start not yet confirmed", "下一場預定先發尚未確認")}</span>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    )}
     <DataComponent variant="card" id="pitcher-comparison" queryId="pitcher_comparison" kind="table"
       title={text("Compare evidence before choosing", "選人前，並排比較證據")} sourceRows={selected} displayRows={displayRows}
       description={text("Historical skill and next-start forecasts are separate. A missing start or measurement stays unknown.", "歷史球質與下一場預測分開呈現；尚未確認先發或缺少測量時，保留為未知。") }>
@@ -89,6 +136,7 @@ export default function PitcherComparison({ language }) {
         ? text(`Selected model: ${modelName(selectedModel.model)}. Intended interval coverage: 80%; measured fixed-test coverage: ${percent(selectedModel.interval_coverage)}.`,
           `採用模型：${modelName(selectedModel.model)}。區間目標覆蓋率 80%；固定測試期實際覆蓋率 ${percent(selectedModel.interval_coverage)}。`)
         : text("Forecast evaluation is not available in sample mode.", "Sample 模式沒有預測評估。")}</p>
+      <StarterForecastRangePlot forecasts={forecasts} language={language} />
       <DataTable rows={forecastRows} columns={[
         {field:"pitcher_name",label:text("Pitcher","投手")},{field:"game_date",label:text("Start date","先發日期")},
         {field:"opponent_team",label:text("Opponent","對手")},{field:"predicted_display",label:text("Expected K","預期三振")},

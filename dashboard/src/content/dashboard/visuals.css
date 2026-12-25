@@ -1,0 +1,1048 @@
+/* Editorial Statcast Visual Layer — restrained motion, MLB headshots, team badges & SVG diagrams */
+.mlb-dashboard {
+  --statcast-red: #b31b2c;
+  --statcast-blue: #1d4ed8;
+  --statcast-green: #1f7a4d;
+  --statcast-gold: #b45309;
+  --statcast-paper-elev: #fbfaf7;
+}
+
+/* Header Copperplate Pitch-Flight Layer */
+.mlb-command-header {
+  position: relative;
+  overflow: hidden;
+}
+
+.mlb-command-header > :not(.mlb-header-flow) {
+  position: relative;
+  z-index: 1;
+}
+
+.mlb-header-flow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.42;
+}
+
+.mlb-flow-arc {
+  stroke-width: 1.25;
+  stroke-dasharray: 9 8;
+}
+
+.mlb-flow-arc--fastball {
+  stroke: var(--statcast-red);
+  stroke-opacity: 0.34;
+}
+
+.mlb-flow-arc--slider {
+  stroke: var(--statcast-blue);
+  stroke-opacity: 0.3;
+}
+
+.mlb-flow-arc--curve {
+  stroke: var(--statcast-gold);
+  stroke-opacity: 0.28;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mlb-flow-arc--fastball {
+    animation: mlb-dash-drift 28s linear infinite;
+  }
+  .mlb-flow-arc--slider {
+    animation: mlb-dash-drift 36s linear infinite;
+  }
+  .mlb-flow-arc--curve {
+    animation: mlb-dash-drift 44s linear infinite;
+  }
+  .mlb-workspace-panel {
+    animation: mlb-panel-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes mlb-dash-drift {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -340; }
+}
+
+@keyframes mlb-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* PlayerAvatar & TeamBadge */
+.mlb-avatar {
+  position: relative;
+  display: inline-flex;
+  width: var(--avatar-size, 36px);
+  height: var(--avatar-size, 36px);
+  flex: 0 0 var(--avatar-size, 36px);
+  align-items: center;
+  justify-content: center;
+}
+
+.mlb-avatar__frame {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--avatar-accent, #1b1b1a) 55%, #ffffff);
+  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #eae8e1 100%);
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+
+.mlb-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.08);
+  display: block;
+}
+
+.mlb-avatar__initials {
+  font: 700 calc(var(--avatar-size, 36px) * 0.36)/1 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--avatar-accent, #1b1b1a);
+  letter-spacing: -0.02em;
+}
+
+.mlb-avatar__team {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #d4d2cc;
+  line-height: 0;
+}
+
+.mlb-avatar__team img {
+  display: block;
+  object-fit: contain;
+}
+
+.mlb-team-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+}
+
+.mlb-team-badge__logo {
+  display: inline-block;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.mlb-team-badge__code {
+  font: 700 11px/1 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  color: var(--gdi-ink, #101010);
+}
+
+/* Draft Board Spotlight Strip & Table Row Identity */
+.mlb-spotlight-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.mlb-spotlight-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid var(--gdi-soft-rule, #b7b7b2);
+  border-top: 3px solid var(--card-accent, var(--gdi-rule, #1b1b1a));
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mlb-spotlight-card:hover {
+    transform: translateY(-2px);
+  }
+  .mlb-spotlight-card:hover .mlb-avatar__frame {
+    transform: scale(1.04);
+  }
+}
+
+.mlb-spotlight-card__body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mlb-spotlight-card__kicker {
+  margin: 0 0 3px;
+  font: 700 10px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--card-accent, var(--gdi-muted));
+}
+
+.mlb-spotlight-card__name {
+  margin: 0;
+  font: 700 17px/1.2 "Playfair Display", Georgia, serif;
+  color: var(--gdi-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mlb-spotlight-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font: 600 12px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-spotlight-card__stat {
+  color: var(--gdi-ink);
+  font-weight: 700;
+}
+
+.draft-pitcher-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Compare Workspace Head-to-Head Cards & Conformal Range Plot */
+.mlb-h2h-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.mlb-h2h-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid var(--gdi-soft-rule, #b7b7b2);
+  border-top: 3px solid var(--card-accent, #1b1b1a);
+}
+
+.mlb-h2h-card__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mlb-h2h-card__head h4 {
+  margin: 0;
+  font: 700 18px/1.15 "Playfair Display", Georgia, serif;
+}
+
+.mlb-h2h-card__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font: 500 12px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-h2h-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid #e2e0da;
+}
+
+.mlb-h2h-card__metrics dt {
+  font: 600 10px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  text-transform: uppercase;
+  color: var(--gdi-muted);
+}
+
+.mlb-h2h-card__metrics dd {
+  margin: 3px 0 0;
+  font: 700 15px/1.1 "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.mlb-h2h-card__forecast {
+  padding-top: 10px;
+  border-top: 1px dashed #d4d2cc;
+  font: 600 12px/1.3 "JetBrains Mono", ui-monospace, monospace;
+}
+
+.mlb-k-range-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid #dedcd6;
+}
+
+.mlb-k-range-axis {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 224px;
+  padding-right: 78px;
+  font: 600 10px/1 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-k-range-row {
+  display: grid;
+  grid-template-columns: 214px minmax(140px, 1fr) 72px;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #eceae4;
+}
+
+.mlb-k-range-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.mlb-k-range-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mlb-k-range-who strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mlb-k-range-who > div > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 11px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-k-range-track {
+  position: relative;
+  height: 12px;
+  background: #eceae4;
+}
+
+.mlb-k-range-band {
+  position: absolute;
+  top: 2px;
+  height: 8px;
+  background: color-mix(in srgb, var(--statcast-blue) 28%, #ffffff);
+  border: 1px solid var(--statcast-blue);
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mlb-k-range-band {
+    animation: mlb-bar-grow 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes mlb-bar-grow {
+  from { transform: scaleX(0.15); opacity: 0.4; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+.mlb-k-range-point {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--statcast-red);
+  border: 1.5px solid #ffffff;
+  transform: translate(-50%, -50%);
+}
+
+.mlb-k-range-nums {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mlb-k-range-nums strong {
+  display: block;
+  font: 700 13px/1.1 "JetBrains Mono", ui-monospace, monospace;
+}
+
+.mlb-k-range-nums small {
+  display: block;
+  font: 500 11px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+/* Fantasy Ledger & Insights Identity Enhancements */
+.mlb-matchup-identity-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mlb-insight-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.mlb-insight-head h3 {
+  margin: 0 !important;
+}
+
+.mlb-pool-item-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mlb-pool-item-who strong {
+  display: block;
+  line-height: 1.25;
+}
+
+.mlb-pool-item-who span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--gdi-muted);
+}
+
+/* Hitters Profile Banner & Contact Quality Meter */
+.mlb-hitter-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid #dedcd6;
+  border-left: 4px solid var(--card-accent, #1b1b1a);
+}
+
+.mlb-hitter-hero__info {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.mlb-hitter-hero__info h4 {
+  margin: 0;
+  font: 700 20px/1.15 "Playfair Display", Georgia, serif;
+}
+
+.mlb-hitter-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font: 600 12px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-contact-meter {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 8px;
+}
+
+.mlb-contact-meter__row {
+  display: grid;
+  grid-template-columns: auto minmax(100px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.mlb-contact-meter__label {
+  font: 700 11px/1 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+  text-transform: uppercase;
+}
+
+.mlb-contact-meter__track {
+  position: relative;
+  height: 10px;
+  background: linear-gradient(90deg, #dbeafe 0%, #f5f4f0 52%, #fecaca 100%);
+  border: 1px solid #d4d2cc;
+}
+
+.mlb-contact-meter__league {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: #101010;
+  opacity: 0.4;
+}
+
+.mlb-contact-meter__marker {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.mlb-contact-meter__marker--xba {
+  background: #ffffff;
+  border: 2px solid var(--statcast-blue);
+}
+
+.mlb-contact-meter__marker--avg {
+  background: var(--statcast-red);
+  border: 1.5px solid #ffffff;
+}
+
+.mlb-contact-meter__vals {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.mlb-contact-meter__vals small {
+  color: var(--statcast-blue);
+}
+
+.mlb-contact-meter__vals em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--gdi-muted);
+}
+
+.mlb-contact-meter__vals em.is-under {
+  color: var(--statcast-green);
+}
+
+.mlb-contact-meter__vals em.is-over {
+  color: var(--statcast-red);
+}
+
+.mlb-contact-meter__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font: 500 11px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-contact-meter__pills strong {
+  color: var(--gdi-ink);
+}
+
+/* Pitch Lab Strike Zone Visual + Tunneling Flow */
+.mlb-strikezone {
+  display: grid;
+  gap: 10px;
+}
+
+.mlb-strikezone__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mlb-strikezone__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mlb-flow-pill,
+.mlb-motion-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid #c8c6c0;
+  background: #ffffff;
+  color: var(--gdi-ink);
+  font: 600 11px/1.1 "JetBrains Mono", ui-monospace, monospace;
+  cursor: pointer;
+}
+
+.mlb-flow-pill.is-active {
+  background: var(--gdi-ink);
+  border-color: var(--gdi-ink);
+  color: #ffffff;
+}
+
+.mlb-flow-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-color, #101010);
+}
+
+.mlb-flow-pill small {
+  opacity: 0.78;
+}
+
+.mlb-strikezone__stage {
+  display: grid;
+  gap: 8px;
+}
+
+.mlb-strikezone__svg {
+  width: 100%;
+  max-width: 390px;
+  margin-inline: auto;
+  height: auto;
+  display: block;
+}
+
+.mlb-svg-micro {
+  font: 700 8.5px/1 "JetBrains Mono", ui-monospace, monospace;
+  fill: #5b5b57;
+  letter-spacing: 0.06em;
+}
+
+.mlb-batter-box {
+  opacity: 0.45;
+  transition: opacity 180ms ease;
+}
+
+.mlb-batter-box.is-highlighted {
+  opacity: 0.92;
+}
+
+.mlb-zone-cell {
+  cursor: crosshair;
+  transition: fill-opacity 120ms ease;
+}
+
+.mlb-tunnel-stream {
+  stroke-dasharray: 8 10;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mlb-strikezone[data-flow-paused="false"] .mlb-tunnel-stream--fastball {
+    animation: mlb-tunnel-flow 1.45s linear infinite;
+  }
+  .mlb-strikezone[data-flow-paused="false"] .mlb-tunnel-stream--breaking {
+    animation: mlb-tunnel-flow 2.05s linear infinite;
+  }
+  .mlb-strikezone[data-flow-paused="false"] .mlb-tunnel-stream--offspeed {
+    animation: mlb-tunnel-flow 2.25s linear infinite;
+  }
+}
+
+@keyframes mlb-tunnel-flow {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
+.mlb-strikezone__footer {
+  display: grid;
+  gap: 6px;
+}
+
+.mlb-strikezone__scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 10px/1 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-strikezone__gradient {
+  flex: 1 1 auto;
+  height: 7px;
+  border: 1px solid #d4d2cc;
+  background: linear-gradient(90deg, #f5f4f0 0%, #d6e2f2 28%, #e5a562 64%, #b3232a 100%);
+}
+
+.mlb-strikezone__readout {
+  margin: 0;
+  font: 500 11.5px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+/* Pitch Lab Top Filtered Pitchers Strip */
+.mlb-lab-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.mlb-lab-roster__card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid #dedcd6;
+}
+
+.mlb-lab-roster__card strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.mlb-lab-roster__card span {
+  display: block;
+  margin-top: 3px;
+  font: 500 11px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+/* Models Stuff+ vs Location+ Quadrant */
+.mlb-quadrant {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.mlb-quadrant__aces {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.mlb-ace-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  text-align: left;
+  background: var(--statcast-paper-elev);
+  border: 1px solid #d4d2cc;
+  cursor: pointer;
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.mlb-ace-pill.is-selected {
+  border-color: var(--gdi-ink);
+  box-shadow: inset 3px 0 0 var(--statcast-red);
+  background: #ffffff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mlb-ace-pill:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.mlb-ace-pill__rank {
+  font: 700 12px/1 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-ace-pill__meta {
+  min-width: 0;
+}
+
+.mlb-ace-pill__meta strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--gdi-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mlb-ace-pill__meta small {
+  display: block;
+  margin-top: 3px;
+  font: 500 10px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+  white-space: nowrap;
+}
+
+.mlb-quadrant__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.mlb-quadrant__chart {
+  background: #faf9f6;
+  border: 1px solid #dedcd6;
+  padding: 10px;
+}
+
+.mlb-quadrant__svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.mlb-svg-quad-label {
+  font: 700 9.5px/1 "JetBrains Mono", ui-monospace, monospace;
+  fill: #6c6c67;
+  letter-spacing: 0.08em;
+}
+
+.mlb-svg-quad-label--elite {
+  fill: var(--statcast-green);
+}
+
+.mlb-svg-axis-label {
+  font: 600 10.5px/1 "JetBrains Mono", ui-monospace, monospace;
+  fill: #3c3c38;
+}
+
+.mlb-quad-dot,
+.mlb-quad-medallion {
+  cursor: pointer;
+}
+
+.mlb-quadrant__spotlight {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid var(--gdi-rule, #1b1b1a);
+}
+
+.mlb-quadrant__spotlight-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mlb-quadrant__kicker {
+  margin: 0 0 3px;
+  font: 700 10px/1 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--statcast-red);
+}
+
+.mlb-quadrant__spotlight-head h4 {
+  margin: 0;
+  font: 700 20px/1.15 "Playfair Display", Georgia, serif;
+}
+
+.mlb-quadrant__sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font: 500 11.5px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-quadrant__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid #e2e0da;
+}
+
+.mlb-quadrant__stats dt {
+  font: 600 10.5px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  text-transform: uppercase;
+  color: var(--gdi-muted);
+}
+
+.mlb-quadrant__stats dd {
+  margin: 3px 0 0;
+  font: 700 20px/1 "Playfair Display", Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.mlb-quadrant__stats dd.is-highlight {
+  color: var(--statcast-green);
+}
+
+.mlb-quadrant__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gdi-muted);
+}
+
+/* Models Causal Forest Plot & Love Plot */
+.mlb-causal-visual {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.mlb-love-plot {
+  padding: 12px 14px;
+  background: var(--statcast-paper-elev);
+  border: 1px solid #dedcd6;
+  display: grid;
+  gap: 10px;
+}
+
+.mlb-love-plot__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mlb-love-plot__header strong {
+  display: block;
+  font-size: 13px;
+}
+
+.mlb-love-plot__header span {
+  font: 500 11px/1.3 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--gdi-muted);
+}
+
+.mlb-caution-tag {
+  padding: 3px 8px;
+  border: 1px solid var(--statcast-gold);
+  background: #fef3c7;
+  color: #92400e !important;
+  font-weight: 700 !important;
+}
+
+.mlb-love-bars {
+  display: grid;
+  gap: 7px;
+}
+
+.mlb-love-bar-row {
+  display: grid;
+  grid-template-columns: 120px minmax(100px, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+  font: 600 11.5px/1 "JetBrains Mono", ui-monospace, monospace;
+}
+
+.mlb-love-track {
+  position: relative;
+  height: 10px;
+  background: #eceae4;
+}
+
+.mlb-love-threshold {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 0;
+  border-left: 1.5px dashed var(--gdi-ink);
+  z-index: 2;
+}
+
+.mlb-love-fill {
+  height: 100%;
+  transform-origin: left center;
+}
+
+.mlb-love-fill--before {
+  background: var(--statcast-red);
+  opacity: 0.72;
+}
+
+.mlb-love-fill--after {
+  background: var(--statcast-green);
+}
+
+.mlb-love-bar-row strong.is-good {
+  color: var(--statcast-green);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mlb-love-fill {
+    animation: mlb-bar-grow 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.mlb-forest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mlb-forest-panel {
+  padding: 12px 14px;
+  background: #faf9f6;
+  border: 1px solid #dedcd6;
+}
+
+.mlb-forest-panel__head h5 {
+  margin: 0;
+  font: 700 13px/1.2 "JetBrains Mono", ui-monospace, monospace;
+}
+
+.mlb-forest-panel__head span {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--gdi-muted);
+}
+
+.mlb-forest-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-top: 6px;
+}
+
+.mlb-svg-row-label {
+  font: 600 10.5px/1 "JetBrains Mono", ui-monospace, monospace;
+  fill: #272724;
+}
+
+@media (max-width: 960px) {
+  .mlb-spotlight-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mlb-quadrant__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mlb-forest-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .mlb-k-range-axis {
+    display: none;
+  }
+  .mlb-k-range-row {
+    grid-template-columns: minmax(0, 1fr) 68px;
+  }
+  .mlb-k-range-bar {
+    grid-column: 1 / -1;
+  }
+}

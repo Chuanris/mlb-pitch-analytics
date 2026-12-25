@@ -152,6 +152,7 @@ function aggregatePitchers(rows, minimumPitches) {
   rows.forEach((row) => {
     const key = String(row.pitcher_id);
     const current = groups.get(key) ?? {
+      pitcher_id: row.pitcher_id,
       pitcher_name: row.pitcher_name || `Pitcher ${key}`,
       pitcher_team: row.pitcher_team || "—",
       pitcher_throws: row.pitcher_throws || "—",
@@ -179,6 +180,7 @@ function aggregatePitchers(rows, minimumPitches) {
     groups.set(key, current);
   });
   return [...groups.values()].filter((row) => row.pitch_count >= minimumPitches).map((row) => ({
+    pitcher_id: row.pitcher_id,
     pitcher_name: row.pitcher_name,
     pitcher_team: row.pitcher_team,
     pitcher_throws: row.pitcher_throws,

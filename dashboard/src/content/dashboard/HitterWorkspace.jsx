@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DataComponent, DataTable, useDataApp } from '../../data-app-public.jsx';
 import { CATEGORIES, PRIORITIES, finite, isFresh, openGames, rankHitters, replacementDelta, combinedAverage, hitterSignals, matchHitterNames } from './hitter-analysis.js';
+import PlayerAvatar, { TeamBadge, teamAccentColor } from './PlayerAvatar.jsx';
+import { ContactQualityMeter } from './BaseballVisuals.jsx';
 import './hitters.css';
 
 const POOL_KEY='mlb-fantasy-hitter-pool-v1';
@@ -117,7 +119,11 @@ export default function HitterWorkspace({language}) {
       sourceRows={shortlist.map(r=>rows.find(s=>s.batter_id===r.batter_id))} displayRows={shortlist.map(({selected_games,...r})=>r)} kind="table"
       title={t('Your daily shortlist','你的每日候選清單')} description={t('Planning paces on selected open dates. Confirm fantasy availability, eligibility and the batting lineup before adding.','僅估算所選空缺日的產量；加入前確認 Fantasy 可用狀態、守位資格與先發打線。')}>
       {shortlist.length?<ol className="hitters-shortlist">{shortlist.map((row,index)=><li key={row.batter_id} data-hitter-id={row.batter_id}>
-        <div className="hitters-player"><span className="hitters-rank">{index+1}</span><div><button type="button" onClick={()=>setSelectedId(String(row.batter_id))}>{row.batter_name}</button><p>{row.team} · {row.position} · {labelStatus(statusOf(row))}</p></div></div>
+        <div className="hitters-player">
+          <span className="hitters-rank">{index+1}</span>
+          <PlayerAvatar playerId={row.batter_id} name={row.batter_name} team={row.team} size="md" priority={index<2} />
+          <div><button type="button" onClick={()=>setSelectedId(String(row.batter_id))}>{row.batter_name}</button><p><TeamBadge team={row.team} size={14} /> · {row.position} · {labelStatus(statusOf(row))}</p></div>
+        </div>
         <dl><div><dt>{t('Open-date games','空缺日場數')}</dt><dd>{row.planned_games}</dd></div><div><dt>{t('PA pace','PA 估值')}</dt><dd>{dec(row.planned_pa)}</dd></div><div><dt>HR / SB</dt><dd>{dec(row.planned_hr)} / {dec(row.planned_sb)}</dd></div><div><dt>{t('AVG excess H','AVG 超額 H')}</dt><dd>{signed(row.planned_avg_impact)}</dd></div></dl>
         <p className="hitters-reason">{t('Selected-date pace','所選日期估值')}: {dec(row.planned_r)} R · {dec(row.planned_rbi)} RBI · AVG {dec(row.planned_avg,3)}. {signalText(hitterSignals(row).find(s=>s==='role_down')||hitterSignals(row)[0],row)}</p>
       </li>)}</ol>:<p role="status">{t('No automatic shortlist for these settings. Select an open day and a nonzero category weight, or broaden your filters. Players without enough evidence remain in the lookup below.','目前設定沒有自動候選。請選空缺日與非零類別權重，或放寬篩選；證據不足的球員仍可在下方查閱。')}</p>}
@@ -129,6 +135,25 @@ export default function HitterWorkspace({language}) {
     {selected&&<>
       <DataComponent variant="card" id="hitters-detail" queryId="fantasy_hitters" sourceRows={rows.filter(r=>r.batter_id===selected.batter_id)} kind="table"
         title={`${selected.batter_name} · ${t('Evidence before action','行動前的證據')}`}>
+        <div className="mlb-hitter-hero" style={{'--card-accent':teamAccentColor(selected.team)}}>
+          <PlayerAvatar playerId={selected.batter_id} name={selected.batter_name} team={selected.team} size="lg" />
+          <div className="mlb-hitter-hero__info">
+            <h4>{selected.batter_name}</h4>
+            <div className="mlb-hitter-hero__meta">
+              <TeamBadge team={selected.team} size={15} />
+              <span>{selected.position}</span>
+              <span>{labelStatus(statusOf(selected))}</span>
+              <span>{selected.pa_30} PA (30d)</span>
+            </div>
+          </div>
+          <ContactQualityMeter
+            avg={selected.covered_avg_30 ?? selected.avg_30}
+            xba={selected.covered_xba_30}
+            hardHit={selected.hard_hit_30}
+            barrel={selected.barrel_30}
+            language={language}
+          />
+        </div>
         <ul className="hitters-signals">{hitterSignals(selected).map(code=><li key={code}>{signalText(code,selected)}</li>)}</ul>
         <p className="hitters-note">{t('30-day official totals','30 日官方實績')}: {selected.pa_30} PA · {selected.r_30} R · {selected.hr_30} HR · {selected.rbi_30} RBI · {selected.sb_30} SB · AVG {dec(selected.avg_30,3)}<br/>
           {t('Statcast PA / official PA','Statcast／官方 PA')}: {selected.statcast_pa_30??0} / {selected.pa_30} · {t('Last observed game','最後觀測出賽')}: {selected.last_seen||'—'}</p>

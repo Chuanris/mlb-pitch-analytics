@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { DataComponent, useDataApp } from "../../data-app-public.jsx";
 import { buildDraftBoard, draftListCsv, DRAFT_RULES } from "./draft-board.js";
+import PlayerAvatar, { TeamBadge, teamAccentColor } from "./PlayerAvatar.jsx";
 import "./draft.css";
 
 const LIST_KEY = "mlb-draft-list-v1";
@@ -95,6 +96,39 @@ export default function DraftBoard({ language }) {
     lean: leanLabel(row.lean), signals: row.signals.map((signal) => signalLabel(signal, row)).join("; "),
   }));
 
+  const spotlightCards = useMemo(() => {
+    const picked = [];
+    const seen = new Set();
+    const add = (row, kicker, statText, accent) => {
+      if (!row || seen.has(String(row.pitcher_id))) return;
+      seen.add(String(row.pitcher_id));
+      picked.push({ row, kicker, statText, accent });
+    };
+    const topSkill = [...roleRows].sort(SORTS.skill)[0];
+    const topBreakout = [...roleRows].filter((r) => r.lean === "breakout").sort(SORTS.skill)[0]
+      || [...roleRows].sort(SORTS.whiff)[0];
+    const topVelo = [...roleRows].filter((r) => finite(r.velocity_change_mph)).sort(SORTS.velocity)[0];
+    add(
+      topSkill,
+      t(`#1 ${roleLabel(role)} skill`, `${roleLabel(role)}球質第 1`),
+      topSkill ? `${t("Score", "分數")} ${topSkill.skill_score.toFixed(1)} · ${pct(topSkill.whiff_rate)} ${t("whiff", "揮空")}` : "",
+      teamAccentColor(topSkill?.pitcher_team)
+    );
+    add(
+      topBreakout,
+      t("Top breakout target", "焦點突破候選"),
+      topBreakout ? `${t("Whiff", "揮空")} ${signed(topBreakout.whiff_change_pp)} pp · ${t("Score", "分數")} ${topBreakout.skill_score.toFixed(1)}` : "",
+      "#1f7a4d"
+    );
+    add(
+      topVelo,
+      t("Biggest velocity surge", "最大球速躍升"),
+      topVelo ? `${signed(topVelo.velocity_change_mph)} mph · ${finite(topVelo.fastball_velocity) ? `${topVelo.fastball_velocity.toFixed(1)} mph` : "—"}` : "",
+      "#b45309"
+    );
+    return picked;
+  }, [roleRows, role, zh]);
+
   if (!board.rows.length) {
     return <section className="mlb-draft"><p className="draft-note">
       {t("The draft board needs full-mode season data. Sample mode does not include enough pitches.", "選秀排行需要完整模式的整季資料；Sample 模式的投球數不足。")}
@@ -109,6 +143,34 @@ export default function DraftBoard({ language }) {
         `Built from ${board.priorSeason}–${board.season} regular-season pitch data. Pitchers are scored against their own role, and flags mark what changed since ${board.priorSeason}.`,
         `以 ${board.priorSeason}–${board.season} 例行賽逐球資料計算。先發與後援各自比較，並標出和 ${board.priorSeason} 年相比的變化。`)}</p>
     </header>
+
+    {spotlightCards.length > 0 && (
+      <div className="mlb-spotlight-strip" aria-label={t("Featured draft targets", "選秀焦點投手")}>
+        {spotlightCards.map(({ row, kicker, statText, accent }, idx) => (
+          <article
+            key={row.pitcher_id}
+            className="mlb-spotlight-card"
+            style={{ "--card-accent": accent }}
+          >
+            <PlayerAvatar
+              playerId={row.pitcher_id}
+              name={row.pitcher_name}
+              team={row.pitcher_team}
+              size="md"
+              priority={idx < 2}
+            />
+            <div className="mlb-spotlight-card__body">
+              <p className="mlb-spotlight-card__kicker">{kicker}</p>
+              <h4 className="mlb-spotlight-card__name">{row.pitcher_name}</h4>
+              <div className="mlb-spotlight-card__meta">
+                <TeamBadge team={row.pitcher_team} size={15} />
+                <span className="mlb-spotlight-card__stat">{statText}</span>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    )}
 
     <dl className="draft-summary">
       <div><dt>{t(`Ranked ${roleLabel(role).toLowerCase()}`, `排名中的${roleLabel(role)}`)}</dt><dd>{roleRows.length}</dd></div>
@@ -174,8 +236,18 @@ export default function DraftBoard({ language }) {
                     : t(`Add ${row.pitcher_name} to my list`, `把 ${row.pitcher_name} 加入名單`)}>{starred ? "★" : "☆"}</button></td>
                 <td className="draft-rank">{row.rank}</td>
                 <th scope="row" className="draft-pitcher">
-                  <strong>{row.pitcher_name}</strong>
-                  <span>{[row.pitcher_team, row.pitcher_throws && `${row.pitcher_throws}HP`, t(`~${row.batters_faced} BF`, `約 ${row.batters_faced} 打席`)].filter(Boolean).join(" · ")}</span>
+                  <div className="draft-pitcher-cell">
+                    <PlayerAvatar
+                      playerId={row.pitcher_id}
+                      name={row.pitcher_name}
+                      team={row.pitcher_team}
+                      size="sm"
+                    />
+                    <div>
+                      <strong>{row.pitcher_name}</strong>
+                      <span>{[row.pitcher_team, row.pitcher_throws && `${row.pitcher_throws}HP`, t(`~${row.batters_faced} BF`, `約 ${row.batters_faced} 打席`)].filter(Boolean).join(" · ")}</span>
+                    </div>
+                  </div>
                 </th>
                 <td className="num draft-score">{row.skill_score.toFixed(1)}</td>
                 <td className="num">{pct(row.whiff_rate)}<small>{signed(row.whiff_change_pp)} pp</small></td>
