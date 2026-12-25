@@ -26,16 +26,16 @@ All models use a fixed chronological split (`2025` train through `2025-09-28`; `
 | Target | Test rows | Model | Metric 1 | Metric 2 | vs. baseline (95% game-clustered CI) |
 | --- | ---: | --- | ---: | ---: | --- |
 | Whiff `P(whiff \| swing)` | 150,947 | `smoothed_group_baseline` | ROC AUC 0.6289 | Log loss 0.51816 | — |
-| | | `logistic_regression` | ROC AUC 0.7206 | Log loss 0.47692 | −8.0% log loss |
-| | | **`lightgbm_physics_eb_rolling_platt_calibrated`** | **ROC AUC 0.8018** | **Log loss 0.41659** (ECE 0.0077) | **−0.10157** (`[-0.10389, -0.09950]`, −19.6%) |
+| | | `logistic_regression` | ROC AUC 0.7206 | Log loss 0.47692 | -8.0% log loss |
+| | | **`lightgbm_physics_eb_rolling_platt_calibrated`** | **ROC AUC 0.8018** | **Log loss 0.41659** (ECE 0.0077) | **-0.10157** (`[-0.10389, -0.09950]`, -19.6%) |
 | Hard hit `P(EV >= 95 \| BBE)` | 54,819 | `smoothed_group_baseline` | ROC AUC 0.5738 | Log loss 0.65815 | — |
-| | | `logistic_regression` | ROC AUC 0.6377 | Log loss 0.63539 | −3.5% log loss |
-| | | **`lightgbm_physics_eb_rolling_beta_calibrated`** | **ROC AUC 0.7183** | **Log loss 0.58881** (ECE 0.0113) | **−0.06934** (`[-0.07209, -0.06663]`, −10.5%) |
-| Run value (`delta_run_exp`) | 313,857 | **Stuff+** (`hist_gradient_boosting`, physics only) | RMSE **0.222776** | R² 0.000660 | −0.000074 vs. constant mean (`p < 0.001`) |
-| | | **Location+** (`lightgbm`, location + count) | RMSE **0.219271** | R² 0.031858 | −0.003579 vs. constant mean (`p < 0.001`) |
-| | | **Pitching+** (`hist_gradient_boosting`, combined) | RMSE **0.219119** | R² 0.033202 | −0.003731 vs. constant mean (`p < 0.001`) |
+| | | `logistic_regression` | ROC AUC 0.6377 | Log loss 0.63539 | -3.5% log loss |
+| | | **`lightgbm_physics_eb_rolling_beta_calibrated`** | **ROC AUC 0.7183** | **Log loss 0.58881** (ECE 0.0113) | **-0.06934** (`[-0.07209, -0.06663]`, -10.5%) |
+| Run value (`delta_run_exp`) | 313,857 | **Stuff+** (`hist_gradient_boosting`, physics only) | RMSE **0.222776** | R² 0.000660 | -0.000074 vs. constant mean (`p < 0.001`) |
+| | | **Location+** (`lightgbm`, location + count) | RMSE **0.219271** | R² 0.031858 | -0.003579 vs. constant mean (`p < 0.001`) |
+| | | **Pitching+** (`hist_gradient_boosting`, combined) | RMSE **0.219119** | R² 0.033202 | -0.003731 vs. constant mean (`p < 0.001`) |
 
-- **Pregame starter K forecast (`2,130` test starts, `1,065` games):** `gbdt_poisson_k` (beating `negbin_glm`, `workload_opponent`, and `recent_starts`) achieves test **MAE `1.788` K** (RMSE `2.232`, CRPS `1.241`), a **−0.075 K** MAE improvement over `recent_starts` (`95% CI [-0.099, -0.050], p < 0.001`). Adaptive conformal intervals hit **80.1%** test coverage at **4.852 K** mean width (`16.1%` narrower than `5.780 K` parametric NegBin intervals).
+- **Pregame starter K forecast (`2,130` test starts, `1,065` games):** `gbdt_poisson_k` (beating `negbin_glm`, `workload_opponent`, and `recent_starts`) achieves test **MAE `1.788` K** (RMSE `2.232`, CRPS `1.241`), a **-0.075 K** MAE improvement over `recent_starts` (`95% CI [-0.099, -0.050], p < 0.001`). Adaptive conformal intervals hit **80.1%** test coverage at **4.852 K** mean width (`16.1%` narrower than `5.780 K` parametric NegBin intervals).
 - **Quasi-experimental pitch-arsenal causal study (`79` matched 1:1 pairs, `max |SMD|` `0.436 -> 0.057`):** Adding a qualifying pitch type (`2025 -> 2026`) is **indistinguishable from null on whiff rate** (DiD **`+0.0028`**, `p = 0.604`; cross-fitted DR AIPW **`+0.0072`**, `p = 0.067`; concurrent velocity drives whiff gains at `+0.94 pp/mph, p = 0.0024`), while improving **run value / 100 pitches** significantly (DiD **`-0.671`**, `p = 0.0003`; AIPW **`-0.639`**, `p < 0.0001`). Refutation caveat: pre-trend and mid-2025 placebo checks pass, but negative control `fb_release_pos_z` fails (`-0.042 ft, p = 0.033`), indicating a concurrent arm-slot shift among adopters.
 - **Validation-gated EB hitters & policy backtests:** Method-of-Moments EB improves `R`, `RBI`, and `H` conditional test MAE while auto-rejecting `SB` (`0.0000` delta) to prevent prior regression; waiver streaming shows directional gains over heuristic at `K = 5` (`7.138` K vs. `6.708` K across 13 test weeks, CIs crossing zero) and significant lift at `K = 3` (`+1.179` K/start, `p < 0.001`); 2025→2026 Draft Board backtesting (`n = 321`) confirmed non-significant composite `rho` deltas (`p = 0.586`, `p = 0.836`), so production `0.40/0.25/0.20/0.15` weights were retained.
 
@@ -178,11 +178,7 @@ From the repository root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
-node --test dashboard/tests/mlb-pitch-analysis.test.mjs `
-  dashboard/tests/mlb-draft-board.test.mjs `
-  dashboard/tests/mlb-hitter-analysis.test.mjs `
-  dashboard/tests/dashboard-payload-budget.test.mjs `
-  dashboard/tests/snapshot-integrity.test.mjs
+node scripts/run_mlb_dashboard_tests.mjs
 node scripts/check_dashboard_payload.mjs
 node scripts/check_compare.mjs prepublish
 ```

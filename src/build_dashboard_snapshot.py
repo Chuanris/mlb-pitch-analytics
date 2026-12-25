@@ -392,7 +392,7 @@ def model_diagnostics_rows(outputs_dir: Path) -> list[dict]:
     drift_summary = raw.get("feature_drift", {}).get("summary", {})
     if drift_summary:
         max_psi = float(drift_summary.get("max_psi", 0.0))
-        status = "Stable" if max_psi < 0.10 else ("Moderate shift" if max_psi < 0.20 else "High drift")
+        status = "Stable" if max_psi < 0.10 else ("Moderate shift" if max_psi < 0.25 else "High drift")
         rows.append(
             {
                 "record_type": "drift_overview",

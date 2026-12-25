@@ -12,19 +12,39 @@ from src.build_matchup_stream_planner import schedule_url, stream_score, stream_
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PLANNER_PATH = PROJECT_ROOT / "outputs" / "fantasy" / "matchup_stream_planner.csv"
 MANIFEST_PATH = PROJECT_ROOT / "outputs" / "fantasy" / "matchup_stream_planner_manifest.json"
-ARTIFACTS_AVAILABLE = PLANNER_PATH.exists() and MANIFEST_PATH.exists()
+def _artifact_skip_reason() -> str | None:
+    if not (PLANNER_PATH.exists() and MANIFEST_PATH.exists()):
+        return "Generated matchup planner artifacts are not available in this checkout"
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    if int(manifest.get("rows", 0) or 0) == 0:
+        return (
+            f"Offseason schedule ({manifest.get('schedule_start')} to {manifest.get('schedule_end')}) "
+            "produced 0 matchup planner rows"
+        )
+    if PLANNER_PATH.stat().st_size <= 1:
+        return "Offseason matchup planner CSV is empty (0 rows)"
+    return None
+
+
+ARTIFACT_SKIP_REASON = _artifact_skip_reason()
+ARTIFACTS_AVAILABLE = ARTIFACT_SKIP_REASON is None
 requires_artifacts = unittest.skipUnless(
     ARTIFACTS_AVAILABLE,
-    "Generated matchup planner artifacts are not available in this checkout",
+    ARTIFACT_SKIP_REASON or "Generated matchup planner artifacts are not available in this checkout",
 )
 
 
 class MatchupStreamPlannerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.frame = None
+        cls.manifest = None
         if ARTIFACTS_AVAILABLE:
-            cls.frame = pd.read_csv(PLANNER_PATH)
             cls.manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+            try:
+                cls.frame = pd.read_csv(PLANNER_PATH)
+            except pd.errors.EmptyDataError:
+                cls.frame = pd.DataFrame()
 
     def test_schedule_url_uses_regular_season_and_probable_pitcher_hydration(self):
         url = schedule_url(pd.Timestamp("2026-09-01").date(), pd.Timestamp("2026-09-07").date())

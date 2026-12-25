@@ -130,7 +130,12 @@ MODEL_COMPLEXITY_RANK: dict[str, int] = {
 def fit_baseline(train: pd.DataFrame, smoothing: float = 50.0) -> dict:
     prepared = train.copy()
     for column in BASELINE_GROUP_COLUMNS:
-        prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
+        prepared[column] = (
+            prepared[column]
+            .astype("object")
+            .where(prepared[column].notna(), "__MISSING__")
+            .astype(str)
+        )
     global_rate = float(prepared[TARGET_COLUMN].mean())
     grouped = (
         prepared.groupby(BASELINE_GROUP_COLUMNS, dropna=False)[TARGET_COLUMN]
@@ -150,7 +155,12 @@ def fit_baseline(train: pd.DataFrame, smoothing: float = 50.0) -> dict:
 def predict_baseline(model: dict, frame: pd.DataFrame) -> np.ndarray:
     prepared = frame[BASELINE_GROUP_COLUMNS].copy()
     for column in BASELINE_GROUP_COLUMNS:
-        prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
+        prepared[column] = (
+            prepared[column]
+            .astype("object")
+            .where(prepared[column].notna(), "__MISSING__")
+            .astype(str)
+        )
     merged = prepared.merge(model["groups"], on=BASELINE_GROUP_COLUMNS, how="left")
     return merged["prediction"].fillna(model["global_rate"]).to_numpy(dtype=float)
 

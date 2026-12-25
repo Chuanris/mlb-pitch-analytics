@@ -181,9 +181,9 @@ def fit_empirical_bayes_priors(season_stats: dict, recent_stats: dict, league: d
         denom = 'ab' if key == 'h' else 'pa'
         model_family = 'beta_binomial' if key in BINOMIAL_CATEGORIES else 'gamma_poisson'
         positive = [
-            (float(row.get(key, 0)), float(row.get(denom, 0)))
+            (float(row.get(key) or 0), float(row.get(denom) or 0))
             for row in season_stats.values()
-            if row.get(denom, 0) > 0
+            if (row.get(denom) or 0) > 0
         ]
         qualified = [(y, n) for y, n in positive if n >= EB_MIN_EXPOSURE]
         sample = qualified if len(qualified) >= 2 else positive

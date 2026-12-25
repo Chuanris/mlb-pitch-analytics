@@ -502,12 +502,10 @@ export function DashboardContent() {
     const whiffChampion = modelSourceRows.find((row) => row.target_key === "whiff" && row.is_champion);
     const whiffRawChampion = modelSourceRows.find((row) => row.target_key === "whiff" && row.is_champion_base);
     const hardHitChampion = modelSourceRows.find((row) => row.target_key === "hard_hit" && row.is_champion);
-    const hardHitRawChampion = modelSourceRows.find((row) => row.target_key === "hard_hit" && row.is_champion_base);
     return {
       whiffChampion,
       whiffRawChampion,
       hardHitChampion,
-      hardHitRawChampion,
       testRange: whiffChampion?.test_start && whiffChampion?.test_end
         ? `${whiffChampion.test_start} – ${whiffChampion.test_end}` : "the reviewed test window",
       liftRows: modelSourceRows.filter((row) => row.is_shortlist).map((row) => ({
@@ -547,7 +545,7 @@ export function DashboardContent() {
     const sliceRows = sliceRowsRaw.map((row) => ({
       ...row,
       target_display: t(row.target),
-      slice_display: `${row.slice_type === "pitch_family" ? t("Pitch family") : row.slice_type === "count_state" ? t("Count state") : "Cold start"} · ${row.slice_value}`,
+      slice_display: `${row.slice_type === "pitch_family" ? t("Pitch family") : row.slice_type === "count_state" ? t("Count state") : t("Cold start")} · ${row.slice_value}`,
       log_loss_display: formatDecimal(row.log_loss, 4),
       auc_display: formatDecimal(row.roc_auc, 3),
       ece_display: formatDecimal(row.ece, 4),
@@ -581,6 +579,11 @@ export function DashboardContent() {
           : "—",
       }));
 
+    const starterChampion = starterEvalRows.find((row) => row.is_selected) || starterEvalRows[0] || null;
+    const starterTestStarts = hasNumber(starterChampion?.rows) ? Number(starterChampion.rows) : null;
+    const starterModelCount = starterEvalRows.length;
+    const starterChampionName = starterChampion?.model || "gbdt_poisson_k";
+
     const policyCausalRows = [];
     policySourceRows
       .filter((row) => row.record_type === "streaming" && Number(row.k) === 5)
@@ -605,9 +608,16 @@ export function DashboardContent() {
         });
       });
 
-    policySourceRows
-      .filter((row) => row.record_type === "draft_board_variant")
-      .forEach((row) => {
+    const draftVariantRows = policySourceRows.filter((row) => row.record_type === "draft_board_variant");
+    const draftChallengers = draftVariantRows.filter(
+      (row) => row.variant !== "original_draft_board" && hasNumber(row.p_value_vs_original_composite),
+    );
+    const draftMinPValue = draftChallengers.length > 0
+      ? Math.min(...draftChallengers.map((row) => Number(row.p_value_vs_original_composite)))
+      : null;
+    const draftAllNonSignificant = draftChallengers.every((row) => !row.is_significant);
+
+    draftVariantRows.forEach((row) => {
         const isOrig = row.variant === "original_draft_board";
         const deltaRho = Number(row.diff_vs_original_composite);
         const pValDisplay = hasNumber(row.p_value_vs_original_composite)
@@ -631,9 +641,16 @@ export function DashboardContent() {
         });
       });
 
-    causalSourceRows
-      .filter((row) => row.record_type === "estimator")
-      .forEach((row) => {
+    const causalEstimatorRows = causalSourceRows.filter((row) => row.record_type === "estimator");
+    const causalRefutationRows = causalSourceRows.filter((row) => row.record_type === "refutation");
+    const allRefutationsPassed = causalRefutationRows.length > 0
+      ? causalRefutationRows.every((row) => Boolean(row.all_refutations_passed) && Boolean(row.passed))
+      : true;
+    const causalMatchedPairs = hasNumber(causalEstimatorRows[0]?.matched_pairs)
+      ? Number(causalEstimatorRows[0].matched_pairs)
+      : null;
+
+    causalEstimatorRows.forEach((row) => {
         const isWhiff = row.outcome === "whiff_rate";
         const digits = isWhiff ? 4 : 3;
         const att = Number(row.att);
@@ -645,14 +662,12 @@ export function DashboardContent() {
           estimate_display: `${att >= 0 ? "+" : ""}${att.toFixed(digits)} [${lo >= 0 ? "+" : ""}${lo.toFixed(digits)}, ${hi >= 0 ? "+" : ""}${hi.toFixed(digits)}]`,
           check_display: `p=${Number(row.p_value).toFixed(4)} · E-val ${Number(row.e_value_point).toFixed(2)}`,
           verdict_display: row.verdict === "statistically_significant"
-            ? t("Significant (caution: neg-control)")
+            ? (allRefutationsPassed ? t("Statistically significant") : t("Significant (caution: neg-control)"))
             : t("Indistinguishable from null"),
         });
       });
 
-    causalSourceRows
-      .filter((row) => row.record_type === "refutation")
-      .forEach((row) => {
+    causalRefutationRows.forEach((row) => {
         policyCausalRows.push({
           study_display: t("Causal Refutation"),
           method_display: t(row.check_label),
@@ -668,6 +683,13 @@ export function DashboardContent() {
       sliceRows,
       stuffLocationRows,
       starterEvalRows,
+      starterTestStarts,
+      starterModelCount,
+      starterChampionName,
+      draftMinPValue,
+      draftAllNonSignificant,
+      causalMatchedPairs,
+      allRefutationsPassed,
       policyCausalRows,
     };
   }, [
@@ -1717,8 +1739,8 @@ export function DashboardContent() {
         <DataComponent variant="card" id="starter-k-forecast-table" title={t("Starter K forecast evaluation")} queryId="starter_forecast_evaluation"
           kind="table" sourceRows={starterEvalSourceRows} displayRows={dsDiagnostics.starterEvalRows}
           description={language === "zh-TW"
-            ? "跨時間未觸碰測試集（n = 2,130 場先發）五個先發三振模型比較。冠軍 gbdt_poisson_k 搭配自適應負二項保形 80% 區間；星號（*）代表遊戲群聚自助法顯著優於 recent_starts。"
-            : "Out-of-time starter strikeout evaluation (n = 2,130 test starts). Champion gbdt_poisson_k pairs LightGBM Poisson regression with adaptive NegBin conformal 80% intervals; * denotes game-clustered bootstrap significance vs recent_starts."}
+            ? `跨時間未觸碰測試集（${dsDiagnostics.starterTestStarts ? `n = ${Number(dsDiagnostics.starterTestStarts).toLocaleString("en-US")} 場先發` : "測試先發"}）${dsDiagnostics.starterModelCount} 個先發三振模型比較。冠軍 ${dsDiagnostics.starterChampionName} 搭配自適應負二項保形 80% 區間；星號（*）代表遊戲群聚自助法顯著優於 recent_starts。`
+            : `Out-of-time starter strikeout evaluation (${dsDiagnostics.starterTestStarts ? `n = ${Number(dsDiagnostics.starterTestStarts).toLocaleString("en-US")} test starts` : "out-of-time test starts"}). Champion ${dsDiagnostics.starterChampionName} pairs LightGBM Poisson regression with adaptive NegBin conformal 80% intervals; * denotes game-clustered bootstrap significance vs recent_starts.`}
           className="mlb-prediction-table">
           <DataTable rows={dsDiagnostics.starterEvalRows} columns={localizedStarterForecastEvalColumns}
             compactColumns={[]} compactNumbers={false} pageSize={8}
@@ -1730,8 +1752,8 @@ export function DashboardContent() {
         <DataComponent variant="card" id="policy-causal-summary" title={t("Offline policy backtest & causal study")} queryId="policy_backtest"
           kind="table" sourceRows={[...policySourceRows, ...causalSourceRows]} displayRows={dsDiagnostics.policyCausalRows}
           description={language === "zh-TW"
-            ? "每週 Top-5 串流回測、2025 → 2026 選秀板權重驗證（與現行權重差異 p = 0.586 故保留原權重），以及新球種加入之配對 DiD / DR AIPW 因果估計與反證檢驗。"
-            : "Weekly K=5 streaming policy backtest, 2025 → 2026 Draft Board weight validation (differences vs current 40/25/20/15 weights are non-significant at p = 0.586), and 79-pair pitch-addition causal DiD/AIPW estimators with falsification checks."}
+            ? `每週 Top-5 串流回測、2025 → 2026 選秀板權重驗證（${dsDiagnostics.draftMinPValue != null ? `與現行權重差異 p = ${dsDiagnostics.draftMinPValue.toFixed(3)}${dsDiagnostics.draftAllNonSignificant ? "，未達顯著故保留原權重" : ""}` : "對照現行權重"}），以及 ${dsDiagnostics.causalMatchedPairs ? `${dsDiagnostics.causalMatchedPairs} 組配對` : "配對"}新球種加入之 DiD / DR AIPW 因果估計與反證檢驗（${dsDiagnostics.allRefutationsPassed ? "全數通過" : "注意：負控制檢定未通過"}）。`
+            : `Weekly K=5 streaming policy backtest, 2025 → 2026 Draft Board weight validation (${dsDiagnostics.draftMinPValue != null ? `differences vs current 40/25/20/15 weights are ${dsDiagnostics.draftAllNonSignificant ? "non-significant" : "significant"} at p = ${dsDiagnostics.draftMinPValue.toFixed(3)}` : "compared vs current 40/25/20/15 weights"}), and ${dsDiagnostics.causalMatchedPairs ? `${dsDiagnostics.causalMatchedPairs}-pair` : "matched"} pitch-addition causal DiD/AIPW estimators with falsification checks (${dsDiagnostics.allRefutationsPassed ? "all refutations passed" : "caution: negative-control refutation failed"}).`}
           className="mlb-prediction-table">
           <DataTable rows={dsDiagnostics.policyCausalRows} columns={localizedPolicyCausalColumns}
             compactColumns={[]} compactNumbers={false} pageSize={10}

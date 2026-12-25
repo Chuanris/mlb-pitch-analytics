@@ -16,6 +16,7 @@ from sklearn.pipeline import Pipeline
 from src.model_stats import (
     EmpiricalBayesRollingTransformer,
     Float64NumericTransformer,
+    _SmoothedGroupBaselineEstimator,
     apply_beta_calibrator,
     apply_calibrator,
     apply_isotonic_calibrator,
@@ -539,6 +540,41 @@ class ModelStatsTests(unittest.TestCase):
             joblib.dump(transformer, artifact)
             reloaded = joblib.load(artifact)
             np.testing.assert_allclose(reloaded.transform(frame), transformed, equal_nan=True)
+
+    def test_smoothed_group_baseline_handles_nullable_int32_pd_na(self):
+        train_df = pd.DataFrame(
+            {
+                "pitch_type": pd.Series(["FF", "FF", "SL", None, "SL"], dtype="object"),
+                "balls": pd.Series([0, 1, pd.NA, 2, pd.NA], dtype=pd.Int32Dtype()),
+                "strikes": pd.Series([0, 2, 1, pd.NA, 1], dtype=pd.Int64Dtype()),
+                "batter_stand": pd.Series(["R", "L", "R", "L", "R"], dtype="object"),
+            }
+        )
+        y_train = np.array([0, 1, 1, 0, 1], dtype=float)
+        estimator = _SmoothedGroupBaselineEstimator(target_column="target_whiff", smoothing=10.0)
+        estimator.fit(train_df, y_train)
+
+        test_df = pd.DataFrame(
+            {
+                "pitch_type": pd.Series(["SL", "CH", None], dtype="object"),
+                "balls": pd.Series([pd.NA, 3, 2], dtype=pd.Int32Dtype()),
+                "strikes": pd.Series([1, pd.NA, pd.NA], dtype=pd.Int64Dtype()),
+                "batter_stand": pd.Series(["R", "R", "L"], dtype="object"),
+            }
+        )
+        proba = estimator.predict_proba(test_df)
+        self.assertEqual(proba.shape, (3, 2))
+        self.assertTrue(np.all(np.isfinite(proba)))
+        np.testing.assert_allclose(proba.sum(axis=1), np.ones(3))
+        global_rate = float(y_train.mean())
+        # Row 0 matches ("SL", "__MISSING__", "1", "R") seen twice with sum=2
+        expected_row0 = (2.0 + 10.0 * global_rate) / (2.0 + 10.0)
+        self.assertAlmostEqual(proba[0, 1], expected_row0, places=6)
+        # Row 1 is unseen -> falls back to global_rate
+        self.assertAlmostEqual(proba[1, 1], global_rate, places=6)
+        # Row 2 matches ("__MISSING__", "2", "__MISSING__", "L") seen once with sum=0
+        expected_row2 = (0.0 + 10.0 * global_rate) / (1.0 + 10.0)
+        self.assertAlmostEqual(proba[2, 1], expected_row2, places=6)
 
 
 if __name__ == "__main__":

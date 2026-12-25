@@ -200,6 +200,40 @@ class HitterMetricsTests(unittest.TestCase):
             self.assertTrue(math.isfinite(one_pa_priors[key]['prior_n']))
             self.assertGreater(one_pa_priors[key]['prior_n'], 0.0)
 
+    def test_mom_empirical_bayes_guards_none_denominators_and_zero_exposure_pace_rates(self):
+        # Rows with explicit None denominators and numerators must not raise TypeError.
+        mixed_none = {
+            1: make_player_row(1, pa=200, ab=180, h=48, r=26, hr=8, rbi=28, sb=5),
+            2: make_player_row(2, pa=220, ab=195, h=55, r=30, hr=5, rbi=24, sb=9),
+            3: {'pa': None, 'ab': None, 'h': None, 'r': None, 'hr': None, 'rbi': None, 'sb': None},
+            4: {'pa': 120, 'ab': None, 'h': None, 'r': None, 'hr': 3, 'rbi': 12, 'sb': 2},
+        }
+        sample_league = {'r': 0.12, 'hr': 0.03, 'rbi': 0.12, 'sb': 0.02, 'h': 0.25, 'ab': 0.90}
+        priors = fit_empirical_bayes_priors(mixed_none, {}, sample_league)
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertTrue(math.isfinite(priors[key]['prior_n']))
+            self.assertGreater(priors[key]['prior_n'], 0.0)
+
+        all_none = {
+            1: {'pa': None, 'ab': None, 'h': None, 'r': None, 'hr': None, 'rbi': None, 'sb': None},
+            2: {'pa': None, 'ab': None, 'h': None, 'r': None, 'hr': None, 'rbi': None, 'sb': None},
+        }
+        none_priors = fit_empirical_bayes_priors(all_none, {}, sample_league)
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertTrue(math.isfinite(none_priors[key]['prior_n']))
+            self.assertEqual(none_priors[key]['sample_players'], 0)
+
+        # Zero-exposure pace_rates must return finite league rates under EB adopted, rejected, and legacy modes.
+        zero_row = {k: 0 for k in COUNTS}
+        adopted_rates = pace_rates(zero_row, zero_row, sample_league, priors=priors)
+        rejected_priors = {k: {**v, 'adopted_eb': False, 'recent_weight': 0.0} for k, v in priors.items()}
+        rejected_rates = pace_rates(zero_row, zero_row, sample_league, priors=rejected_priors)
+        legacy_rates = pace_rates(zero_row, zero_row, sample_league, priors=None)
+        for key in ('r', 'hr', 'rbi', 'sb', 'h', 'ab'):
+            self.assertAlmostEqual(adopted_rates[key], sample_league[key])
+            self.assertAlmostEqual(rejected_rates[key], sample_league[key])
+            self.assertAlmostEqual(legacy_rates[key], sample_league[key])
+
     def test_validation_gate_falls_back_to_season_rate_when_recent_noise_hurts(self):
         cutoff = date(2026, 9, 22)
         heldout_earliest_future_start = cutoff - timedelta(days=35) + timedelta(days=1)

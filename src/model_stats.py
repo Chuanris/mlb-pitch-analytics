@@ -1018,7 +1018,12 @@ class _SmoothedGroupBaselineEstimator:
     def fit(self, X: pd.DataFrame, y: pd.Series | np.ndarray) -> _SmoothedGroupBaselineEstimator:
         prepared = X[BASELINE_GROUP_COLUMNS].copy()
         for column in BASELINE_GROUP_COLUMNS:
-            prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
+            prepared[column] = (
+                prepared[column]
+                .astype("object")
+                .where(prepared[column].notna(), "__MISSING__")
+                .astype(str)
+            )
         y_arr = np.asarray(y, dtype=float)
         prepared[self.target_column] = y_arr
         global_rate = float(y_arr.mean())
@@ -1042,7 +1047,12 @@ class _SmoothedGroupBaselineEstimator:
             raise RuntimeError("Baseline estimator must be fitted before predict_proba.")
         prepared = X[BASELINE_GROUP_COLUMNS].copy()
         for column in BASELINE_GROUP_COLUMNS:
-            prepared[column] = prepared[column].fillna("__MISSING__").astype(str)
+            prepared[column] = (
+                prepared[column]
+                .astype("object")
+                .where(prepared[column].notna(), "__MISSING__")
+                .astype(str)
+            )
         merged = prepared.merge(self._model["groups"], on=BASELINE_GROUP_COLUMNS, how="left")
         raw_pred = merged["prediction"].fillna(self._model["global_rate"]).to_numpy(dtype=float)
         p1 = np.clip(raw_pred, PROB_CLIP_EPS, 1.0 - PROB_CLIP_EPS)

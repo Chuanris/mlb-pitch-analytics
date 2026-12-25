@@ -23,7 +23,7 @@ Source manifest: [`evidence/ds-evaluation/model_evaluation_summary.json`](../evi
 
 ### Feature Engineering and Model Selection
 
-Candidate feature families entered the champion only through a chronological validation gate paired with a parsimony rule (a more complex candidate must beat the incumbent with a statistically significant game-clustered bootstrap log-loss reduction on `1,039` validation games). Engineered physics features include handedness-mirrored horizontal break (`pfx_x_arm_side`) and horizontal release (`release_pos_x_arm_side`), batter-relative plate location (`plate_x_batter_rel`), zone-edge geometry (`dist_from_zone_edge`), pitch-to-pitch tunneling deltas, and pregame-frozen fastball velocity/IVB differentials (`velo_diff_vs_ff`, `ivb_diff_vs_ff`). Empirical Bayes rolling shrinkage (`eb_rolling`) shrinks small-sample rolling rates toward league/pitch-type priors using training-only priors. LightGBM hyperparameters were tuned via 3-fold chronological expanding-window CV inside 2025 (`num_leaves=63, min_child_samples=150, lr=0.05` for whiff; `num_leaves=31, min_child_samples=200, lr=0.03` for hard-hit).
+Candidate feature families entered the champion only through a chronological validation gate paired with a parsimony rule (a more complex candidate must beat the incumbent with a statistically significant game-clustered bootstrap log-loss reduction on `1,039` validation games). Engineered physics features (`PHYSICS_NUMERIC_FEATURES`) include platoon handedness alignment (`same_hand_flag`), handedness-mirrored horizontal break (`pfx_x_arm_side`), batter-relative plate location (`plate_x_batter_rel`), zone-edge geometry (`dist_from_zone_edge`), pitch-to-pitch release tunneling deltas (`tunnel_release_delta`), and pregame-frozen fastball velocity, vertical break, and horizontal break differentials (`velo_diff_vs_ff`, `ivb_diff_vs_ff`, `hb_diff_vs_ff`). Empirical Bayes rolling shrinkage (`eb_rolling`) shrinks small-sample rolling rates toward league/pitch-type priors using training-only priors. LightGBM hyperparameters were tuned via 3-fold chronological expanding-window CV inside 2025 (`num_leaves=63, min_child_samples=150, lr=0.05` for whiff; `num_leaves=31, min_child_samples=200, lr=0.03` for hard-hit).
 
 ### Untouched Test Results (`2026-06-13` to `2026-09-03`)
 
@@ -96,7 +96,7 @@ Top individual driver for both models: `dist_from_zone_edge` (`19.3%` whiff SHAP
 ### Feature and Calibration Drift (`2025` Train → `2026` Recent)
 
 - Across 6 monitored Statcast features (`release_speed`, `release_spin_rate`, `plate_x`, `plate_z`, `normalized_plate_z`, `in_zone_flag`), maximum Population Stability Index is **PSI = `0.0246`** on `normalized_plate_z` (`train_to_recent`) — well below moderate (`0.10`) and high (`0.25`) thresholds, with zero high-PSI alerts.
-- **2026 ABS alignment shift:** Between 2025 train and 2026 test (`2026_ABS_ALIGNMENT`), `in_zone_flag` shifted **-3.1 pp** (`50.6% -> 47.4%`, KS `0.0315`) and mean `plate_z` shifted **-0.068 ft** (`2.325 -> 2.256 ft`). Monthly test calibration absorbed this regime shift cleanly for whiff (ECE `0.0065`–`0.0119`, slopes `0.993`–`1.049`) and stayed within `0.0111`–`0.0229` ECE for hard-hit (September's `0.0229` covers only `2,071` rows through September 3).
+- **2026 ABS alignment shift:** Between 2025 train and 2026 test (`2026_ABS_ALIGNMENT`), `in_zone_flag` shifted **-3.1 pp** (`50.6% -> 47.4%`, KS `0.0315`) and mean `plate_z` shifted **-0.069 ft** (`2.325 -> 2.256 ft`). Monthly test calibration absorbed this regime shift cleanly for whiff (ECE `0.0065`–`0.0119`, slopes `0.993`–`1.049`) and stayed within `0.0111`–`0.0229` ECE for hard-hit (September's `0.0229` covers only `2,071` rows through September 3).
 
 ---
 
@@ -209,19 +209,21 @@ Source manifest: [`evidence/ds-evaluation/causal_study.json`](../evidence/ds-eva
 From the repository root using the pinned `2026-09-22` configuration:
 
 ```bash
-# 1. Pitch-quality classifiers (whiff + hard-hit) & run-value models (Stuff+/Location+/Pitching+)
+# 1. Pitch-quality classifiers (whiff + hard-hit), run-value models (Stuff+/Location+/Pitching+), & pitch scoring
 .venv/bin/python -m src.train_whiff_model --config config/cloud_pinned_2026_09_22.json
 .venv/bin/python -m src.train_hard_hit_model --config config/cloud_pinned_2026_09_22.json
 .venv/bin/python -m src.train_run_value_model --config config/cloud_pinned_2026_09_22.json
+.venv/bin/python -m src.score_pitch_models --config config/cloud_pinned_2026_09_22.json
 
 # 2. SHAP interpretability, subgroup slices & PSI/KS drift diagnostics
 .venv/bin/python -m src.model_diagnostics --config config/cloud_pinned_2026_09_22.json
 
-# 3. Pregame starter K forecast (gbdt_poisson_k + negbin_glm + adaptive conformal intervals)
+# 3. Fantasy pitcher radar & pregame starter K forecast (gbdt_poisson_k + negbin_glm + adaptive conformal intervals)
+.venv/bin/python -m src.build_fantasy_pitcher_radar --config config/cloud_pinned_2026_09_22.json
 .venv/bin/python -m src.build_start_forecast --config config/cloud_pinned_2026_09_22.json
 
-# 4. Validation-gated Empirical Bayes hitter projections
-.venv/bin/python -m src.build_fantasy_hitters --config config/cloud_pinned_2026_09_22.json
+# 4. Validation-gated Empirical Bayes hitter projections (with chronological evaluation export)
+.venv/bin/python -m src.build_fantasy_hitters --config config/cloud_pinned_2026_09_22.json --evaluate
 
 # 5. Offline streaming policy backtest & 2025->2026 Draft Board validation
 .venv/bin/python -m src.backtest_decisions --config config/cloud_pinned_2026_09_22.json

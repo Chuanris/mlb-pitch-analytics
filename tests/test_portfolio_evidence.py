@@ -160,13 +160,11 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
 
     def test_ds_evidence_manifests_exist_and_stay_compact(self):
         self.assertTrue(DS_EVIDENCE_DIR.is_dir(), "evidence/ds-evaluation/ directory is missing")
-        total_bytes = 0
         for filename in EXPECTED_DS_MANIFESTS:
             path = DS_EVIDENCE_DIR / filename
             self.assertTrue(path.is_file(), f"Missing DS evidence manifest: {filename}")
             size = path.stat().st_size
             self.assertGreater(size, 0, f"Empty DS evidence manifest: {filename}")
-            total_bytes += size
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(payload.get("schema_version"), "1.0.0")
         dir_total = sum(p.stat().st_size for p in DS_EVIDENCE_DIR.rglob("*") if p.is_file())
@@ -266,12 +264,21 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
             "1,403,067",
             "4,787",
         )
+        stale_doc_tokens = (
+            "1,403,065",
+            "4,788 games",
+            "150,945 swings",
+            "54,816 batted balls",
+            "ridge_k",
+            "release_pos_x_arm_side",
+        )
         for doc_name, document in (("README.md", self.readme), ("docs/DATA_SCIENCE.md", ds_doc)):
             for token in shared_expected_tokens:
                 self.assertIn(token, document, f"{doc_name} missing DS evidence token {token!r}")
-            # Reject stale model/count tokens
-            for stale in ("1,403,065", "4,788 games", "150,945 swings", "54,816 batted balls", "ridge_k"):
+            for stale in stale_doc_tokens:
                 self.assertNotIn(stale, document, f"{doc_name} still contains stale token {stale!r}")
+        for stale in stale_doc_tokens:
+            self.assertNotIn(stale, self.portfolio, f"docs/PORTFOLIO.md still contains stale token {stale!r}")
 
         # Detailed DS guide parity (diagnostics, hitter EB, policy backtest, draft board, causal refutations)
         sb_row = next(c for c in hitter_eb["categories"] if c["metric"] == "SB")
@@ -317,15 +324,26 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
             (DS_EVIDENCE_DIR / "causal_study.json").read_text(encoding="utf-8")
         )
 
-        def read_tldr(notebook_name: str) -> str:
+        def read_notebook(notebook_name: str) -> tuple[str, str]:
             nb = json.loads((ROOT / "notebooks" / notebook_name).read_text(encoding="utf-8"))
-            return "".join(nb["cells"][0]["source"])
+            tldr = "".join(nb["cells"][0]["source"])
+            all_cells = "\n".join("".join(cell.get("source", [])) for cell in nb["cells"])
+            return tldr, all_cells
+
+        common_stale = (
+            "1,403,065",
+            "4,788 games",
+            "150,945 swings",
+            "54,816 batted balls",
+            "ridge_k",
+            "release_pos_x_arm_side",
+        )
 
         whiff = eval_summary["whiff"]
         whiff_champ = whiff["champion"]
         whiff_test = whiff["metrics"][whiff_champ]["test"]
         whiff_base = whiff["metrics"]["smoothed_group_baseline"]["test"]
-        nb02_tldr = read_tldr("02_whiff_model_evaluation.ipynb")
+        nb02_tldr, nb02_all = read_notebook("02_whiff_model_evaluation.ipynb")
         for token in (
             whiff_champ,
             f"{whiff_test['log_loss']:.5f}",
@@ -333,14 +351,14 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
             f"{whiff_test['roc_auc']:.4f}",
         ):
             self.assertIn(token, nb02_tldr)
-        for stale in ("0.422", "0.795"):
-            self.assertNotIn(stale, nb02_tldr)
+        for stale in ("0.422", "0.795") + common_stale:
+            self.assertNotIn(stale, nb02_all, f"02_whiff_model_evaluation.ipynb contains stale token {stale!r}")
 
         hh = eval_summary["hard_hit"]
         hh_champ = hh["champion"]
         hh_test = hh["metrics"][hh_champ]["test"]
         hh_base = hh["metrics"]["smoothed_group_baseline"]["test"]
-        nb03_tldr = read_tldr("03_hard_hit_model_evaluation.ipynb")
+        nb03_tldr, nb03_all = read_notebook("03_hard_hit_model_evaluation.ipynb")
         for token in (
             hh_champ,
             f"{hh_test['log_loss']:.5f}",
@@ -348,10 +366,10 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
             f"{hh_test['roc_auc']:.4f}",
         ):
             self.assertIn(token, nb03_tldr)
-        for stale in ("0.594", "0.712"):
-            self.assertNotIn(stale, nb03_tldr)
+        for stale in ("0.594", "0.712") + common_stale:
+            self.assertNotIn(stale, nb03_all, f"03_hard_hit_model_evaluation.ipynb contains stale token {stale!r}")
 
-        nb04_tldr = read_tldr("04_causal_pitching_study.ipynb")
+        nb04_tldr, nb04_all = read_notebook("04_causal_pitching_study.ipynb")
         for token in (
             str(causal["sample_counts"]["matched_pairs"]),
             f"{causal['covariate_balance']['max_abs_smd_before']:.3f}",
@@ -363,6 +381,8 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
             "FAIL",
         ):
             self.assertIn(token, nb04_tldr)
+        for stale in common_stale:
+            self.assertNotIn(stale, nb04_all, f"04_causal_pitching_study.ipynb contains stale token {stale!r}")
 
     def test_portfolio_has_separate_ds_and_de_resume_tracks(self):
         eval_summary = json.loads(
