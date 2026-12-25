@@ -1,3 +1,4 @@
+import { syncIntlLocale } from "./locale-sync.js";
 import React, { useEffect, useMemo, useState } from "react";
 
 import {
@@ -412,11 +413,10 @@ export function DashboardContent() {
       return "en";
     }
   });
+  syncIntlLocale(language);
   const compact = (value) => formatCompact(value, language);
   useEffect(() => {
-    if (typeof document !== "undefined") {
-      document.documentElement.lang = language === "zh-TW" ? "zh-TW" : "en";
-    }
+    syncIntlLocale(language);
   }, [language]);
   const [activeWorkspace, setActiveWorkspace] = useState(() => {
     if (typeof window === "undefined") return "draft";
