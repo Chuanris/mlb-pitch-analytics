@@ -12,6 +12,7 @@ import pandas as pd
 from src.common import PROJECT_ROOT, load_config, project_path
 
 MAX_EVIDENCE_BYTES = 500_000
+MAX_HITTER_PROCESS_SUMMARY_BYTES = 80_000
 SCHEMA_VERSION = "1.0.0"
 
 EXPECTED_MANIFESTS = (
@@ -19,6 +20,7 @@ EXPECTED_MANIFESTS = (
     "model_diagnostics.json",
     "start_forecast_summary.json",
     "hitter_eb_validation.json",
+    "hitter_process_summary.json",
     "policy_backtest.json",
     "causal_study.json",
 )
@@ -259,18 +261,51 @@ def build_hitter_eb_validation_summary(outputs_dir: Path) -> dict[str, Any]:
     for row in rows:
         smoothed = float(row["smoothed_mae"])
         season = float(row["season_mae"])
+        adopted_eb = bool(row.get("adopted_eb", False))
+        selected_method = (
+            str(row["selected_method"])
+            if row.get("selected_method") is not None
+            else ("eb_league" if adopted_eb else "naive_season")
+        )
+        mae_delta_selected = (
+            float(row["mae_delta_selected_minus_season"])
+            if row.get("mae_delta_selected_minus_season") is not None
+            else (smoothed - season)
+        )
         categories.append(
             {
                 "metric": str(row["metric"]),
                 "player_weeks": int(row["player_weeks"]),
                 "smoothed_mae": smoothed,
                 "season_mae": season,
+                "eb_league_mae": (
+                    float(row["eb_league_mae"])
+                    if row.get("eb_league_mae") is not None
+                    else None
+                ),
+                "eb_conditional_mae": (
+                    float(row["eb_conditional_mae"])
+                    if row.get("eb_conditional_mae") is not None
+                    else None
+                ),
+                "selected_method": selected_method,
                 "mae_delta_eb_minus_season": smoothed - season,
+                "mae_delta_selected_minus_season": mae_delta_selected,
                 "prior_n": float(row["prior_n"]) if row.get("prior_n") is not None else None,
+                "conditional_prior_n": (
+                    float(row["conditional_prior_n"])
+                    if row.get("conditional_prior_n") is not None
+                    else None
+                ),
+                "conditional_alpha": (
+                    float(row["conditional_alpha"])
+                    if row.get("conditional_alpha") is not None
+                    else None
+                ),
                 "recent_weight": (
                     float(row["recent_weight"]) if row.get("recent_weight") is not None else None
                 ),
-                "adopted_eb": bool(row.get("adopted_eb", False)),
+                "adopted_eb": adopted_eb,
                 "validation_windows": row.get("validation_windows"),
                 "windows": row.get("windows"),
                 "scope": row.get("scope"),
@@ -278,18 +313,26 @@ def build_hitter_eb_validation_summary(outputs_dir: Path) -> dict[str, Any]:
         )
 
     adopted_count = sum(1 for c in categories if c["adopted_eb"])
+    adopted_conditional_count = sum(
+        1 for c in categories if c["selected_method"] == "eb_conditional"
+    )
+    adopted_league_eb_count = sum(
+        1 for c in categories if c["selected_method"] == "eb_league"
+    )
     improved_or_tied = sum(1 for c in categories if c["smoothed_mae"] <= c["season_mae"] + 1e-12)
     summary = {
         "schema_version": SCHEMA_VERSION,
         "generated_at_utc": eval_manifest.get("generated_at_utc")
         or datetime.now(timezone.utc).isoformat(),
         "data_through": eval_manifest.get("data_through"),
-        "method": eval_manifest.get("method", "conditional-rate-eb-v2"),
+        "method": eval_manifest.get("method", "conditional-rate-eb-v3"),
         "validation_windows": eval_manifest.get("validation_windows"),
         "scope": eval_manifest.get("scope"),
         "summary": {
             "total_categories": len(categories),
             "adopted_eb_count": adopted_count,
+            "adopted_conditional_count": adopted_conditional_count,
+            "adopted_league_eb_count": adopted_league_eb_count,
             "improved_or_tied_count": improved_or_tied,
         },
         "categories": categories,
@@ -303,9 +346,160 @@ def _validate_hitter_eb_validation_summary(payload: dict[str, Any]) -> None:
     if not isinstance(cats, list) or len(cats) == 0:
         raise ValueError("hitter_eb_validation must contain category rows")
     for row in cats:
-        for req in ("metric", "smoothed_mae", "season_mae", "prior_n", "recent_weight", "adopted_eb"):
+        for req in (
+            "metric",
+            "smoothed_mae",
+            "season_mae",
+            "prior_n",
+            "recent_weight",
+            "adopted_eb",
+            "selected_method",
+            "mae_delta_selected_minus_season",
+        ):
             if req not in row:
                 raise ValueError(f"hitter_eb_validation category missing {req}")
+
+
+def _compact_hitter_step(step: dict[str, Any]) -> dict[str, Any]:
+    features = step.get("features") or []
+    return {
+        "selected_model_family": step.get("selected_model_family"),
+        "feature_count": len(features),
+        "features": list(features),
+        "validation": step.get("validation"),
+        "test": step.get("test"),
+    }
+
+
+def _compact_ablation_block(
+    block: dict[str, Any],
+    *,
+    include_scoring_step: bool = False,
+    include_calibration: bool = True,
+) -> dict[str, Any]:
+    steps = block.get("steps") or {}
+    compact: dict[str, Any] = {
+        "champion_step": block["champion_step"],
+    }
+    if include_scoring_step:
+        compact["scoring_step"] = block.get("scoring_step", block["champion_step"])
+    compact["parsimony_selection"] = block.get("parsimony_selection")
+    compact["steps"] = {
+        str(name): _compact_hitter_step(step_data)
+        for name, step_data in steps.items()
+    }
+    compact["test_bootstraps"] = block.get("test_bootstraps")
+    if include_calibration and "calibration" in block:
+        compact["calibration"] = block.get("calibration")
+    return compact
+
+
+def build_hitter_process_summary(outputs_dir: Path) -> dict[str, Any]:
+    raw = _load_json(outputs_dir / "models" / "hitter_process_manifest.json")
+
+    lb_path = outputs_dir / "predictions" / "hitter_process_leaderboard.csv"
+    if not lb_path.is_file():
+        raise FileNotFoundError(f"Required pipeline artifact not found: {lb_path}")
+    lb_df = pd.read_csv(lb_path)
+    if "qualified_leaderboard" in lb_df.columns:
+        qualified_mask = lb_df["qualified_leaderboard"].astype(bool)
+        if qualified_mask.any():
+            lb_df = lb_df.loc[qualified_mask].copy()
+    if "process_plus" in lb_df.columns:
+        lb_df = lb_df.sort_values("process_plus", ascending=False)
+    lb_top = lb_df.head(25)
+
+    int_cols = {"rank", "batter_id", "pitches", "swings", "bbe", "pa"}
+    bool_cols = {"qualified_leaderboard"}
+    top25_rows: list[dict[str, Any]] = []
+    for idx, rec in enumerate(lb_top.to_dict(orient="records"), start=1):
+        cleaned: dict[str, Any] = {"rank": idx}
+        for k, v in rec.items():
+            if pd.isna(v):
+                cleaned[k] = None
+            elif k in bool_cols:
+                cleaned[k] = bool(v)
+            elif k in int_cols:
+                cleaned[k] = int(v)
+            elif isinstance(v, (int, float)):
+                cleaned[k] = round(float(v), 4)
+            else:
+                cleaned[k] = str(v)
+        top25_rows.append(cleaned)
+
+    raw_lb_summary = raw.get("leaderboard_summary")
+    compact_lb_summary = None
+    if isinstance(raw_lb_summary, dict):
+        compact_lb_summary = {
+            k: (_portable_path(v) if k == "path" else v)
+            for k, v in raw_lb_summary.items()
+        }
+
+    decision_raw = raw["decision"]
+    compact_decision = {
+        "swing_prob": _compact_hitter_step(decision_raw["swing_prob"]),
+        "v_swing": _compact_hitter_step(decision_raw["v_swing"]),
+        "v_take": _compact_hitter_step(decision_raw["v_take"]),
+        "attack_threshold": decision_raw.get("attack_threshold"),
+        "take_threshold": decision_raw.get("take_threshold"),
+        "calibration": decision_raw.get("calibration"),
+    }
+
+    summary = {
+        "schema_version": SCHEMA_VERSION,
+        "generated_at_utc": raw.get("generated_at_utc") or datetime.now(timezone.utc).isoformat(),
+        "source": _portable_path(raw.get("source")),
+        "source_table": raw.get("source_table"),
+        "seasons": raw.get("seasons"),
+        "evaluation_boundaries": raw.get("evaluation_boundaries"),
+        "split": raw.get("split"),
+        "leaderboard_window": raw.get("leaderboard_window"),
+        "leaderboard_summary": compact_lb_summary,
+        "feature_contract": raw.get("feature_contract"),
+        "library_versions": raw.get("library_versions"),
+        "decision": compact_decision,
+        "contact_ablation": _compact_ablation_block(
+            raw["contact_ablation"],
+            include_scoring_step=False,
+            include_calibration=True,
+        ),
+        "power_ablation": _compact_ablation_block(
+            raw["power_ablation"],
+            include_scoring_step=True,
+            include_calibration=True,
+        ),
+        "hr_ablation": _compact_ablation_block(
+            raw["hr_ablation"],
+            include_scoring_step=False,
+            include_calibration=False,
+        ),
+        "process_plus_weights": raw.get("process_plus_weights"),
+        "cross_season_validation": raw.get("cross_season_validation"),
+        "leaderboard_top25": top25_rows,
+    }
+    _validate_hitter_process_summary(summary)
+    return summary
+
+
+def _validate_hitter_process_summary(payload: dict[str, Any]) -> None:
+    for key in (
+        "split",
+        "decision",
+        "contact_ablation",
+        "power_ablation",
+        "hr_ablation",
+        "process_plus_weights",
+        "cross_season_validation",
+    ):
+        if key not in payload or not isinstance(payload[key], dict):
+            raise ValueError(f"hitter_process_summary missing {key}")
+    for ablation_key in ("contact_ablation", "power_ablation", "hr_ablation"):
+        block = payload[ablation_key]
+        champ = block.get("champion_step")
+        if not champ or champ not in (block.get("steps") or {}):
+            raise ValueError(f"hitter_process_summary.{ablation_key} champion_step missing from steps")
+    if not isinstance(payload.get("leaderboard_top25"), list):
+        raise ValueError("hitter_process_summary missing leaderboard_top25")
 
 
 def build_policy_backtest_summary(outputs_dir: Path) -> dict[str, Any]:
@@ -408,6 +602,7 @@ def export_ds_evidence(
         "model_diagnostics.json": build_model_diagnostics_summary,
         "start_forecast_summary.json": build_start_forecast_summary,
         "hitter_eb_validation.json": build_hitter_eb_validation_summary,
+        "hitter_process_summary.json": build_hitter_process_summary,
         "policy_backtest.json": build_policy_backtest_summary,
         "causal_study.json": build_causal_study_summary,
     }
@@ -422,6 +617,12 @@ def export_ds_evidence(
         encoded = text.encode("utf-8")
         rendered[filename] = text
         sizes[filename] = len(encoded)
+
+    if sizes["hitter_process_summary.json"] > MAX_HITTER_PROCESS_SUMMARY_BYTES:
+        raise ValueError(
+            f"hitter_process_summary.json size {sizes['hitter_process_summary.json']:,} bytes "
+            f"exceeds strict limit of {MAX_HITTER_PROCESS_SUMMARY_BYTES:,} bytes"
+        )
 
     total_bytes = sum(sizes.values())
     if total_bytes >= max_total_bytes:

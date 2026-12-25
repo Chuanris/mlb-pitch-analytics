@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from notebooks import build_hard_hit_model_notebook as hh_nb
+from notebooks import build_hitter_process_notebook as hitter_nb
 from notebooks import build_whiff_model_notebook as whiff_nb
 
 
@@ -351,6 +352,178 @@ class NotebookBuildersTests(unittest.TestCase):
         self.assertIn("Empirical Bayes rolling shrinkage", h_inc)
         self.assertNotIn("pitch-type history", h_exc)
         self.assertIn("pitcher-batter matchup history", h_exc)
+
+    def test_hitter_process_notebook_renders_dynamically_from_fixtures(self):
+        def _sample_hitter_manifest(
+            *,
+            test_start: str,
+            test_end: str,
+            contact_bt_ll: float,
+            power_bt_rmse: float,
+            power_pa_rmse: float,
+            hr_pull_air_p: float,
+            woba_rho: float,
+            hr_rho: float,
+        ) -> dict:
+            return {
+                "schema_version": "1.0.0",
+                "leaderboard_window": f"2026 Season (through {test_end})",
+                "leaderboard_summary": {"total_batters": 600, "qualified_batters": 510, "qualified_min_pitches": 200},
+                "split": {
+                    "train_start": "2025-03-18",
+                    "train_end": "2025-09-28",
+                    "train_rows": 709909,
+                    "validation_start": "2026-03-25",
+                    "validation_end": "2026-06-12",
+                    "validation_rows": 306135,
+                    "test_start": test_start,
+                    "test_end": test_end,
+                    "test_rows": 313857,
+                },
+                "decision": {
+                    "swing_prob": {"selected_model_family": "lightgbm", "test": {"rows": 313857, "log_loss": 0.46161, "roc_auc": 0.8622, "brier_score": 0.1524, "expected_calibration_error": 0.0287}},
+                    "v_swing": {"selected_model_family": "lightgbm", "test": {"rows": 150947, "rmse": 0.3056, "mae": 0.1676, "r2": 0.0183}},
+                    "v_take": {"selected_model_family": "hist_gradient_boosting", "test": {"rows": 162910, "rmse": 0.0416, "mae": 0.0202, "r2": 0.7384}},
+                    "attack_threshold": 0.0479,
+                    "take_threshold": -0.0948,
+                    "calibration": {"k_decision": 250.0, "qualified_batters": 491},
+                },
+                "contact_ablation": {
+                    "champion_step": "contact_with_bat_tracking",
+                    "parsimony_selection": {"champion": "contact_with_bat_tracking", "parsimony_override": False},
+                    "steps": {
+                        "contact_pitch_only": {"selected_model_family": "lightgbm", "validation": {"log_loss": 0.4339, "roc_auc": 0.7825}, "test": {"rows": 150947, "log_loss": 0.4307, "roc_auc": 0.7862, "brier_score": 0.1359}},
+                        "contact_with_history": {"selected_model_family": "lightgbm", "validation": {"log_loss": 0.4271, "roc_auc": 0.7900}, "test": {"rows": 150947, "log_loss": 0.4227, "roc_auc": 0.7945, "brier_score": 0.1330}},
+                        "contact_with_bat_tracking": {"selected_model_family": "lightgbm", "validation": {"log_loss": 0.3364, "roc_auc": 0.8773}, "test": {"rows": 150947, "log_loss": contact_bt_ll, "roc_auc": 0.8800, "brier_score": 0.1002}},
+                    },
+                    "test_bootstraps": {
+                        "history_vs_pitch_only_log_loss": {"diff": -0.0081, "ci_low": -0.0088, "ci_high": -0.0074, "p_value": 0.0, "is_significant": True},
+                        "bat_tracking_vs_history_log_loss": {"diff": -0.0904, "ci_low": -0.0922, "ci_high": -0.0883, "p_value": 0.0, "is_significant": True},
+                    },
+                },
+                "power_ablation": {
+                    "champion_step": "power_plus_bat_tracking",
+                    "scoring_step": "power_plus_bat_tracking_and_pull_air",
+                    "parsimony_selection": {"champion": "power_plus_bat_tracking", "best_unconstrained_model": "power_plus_bat_tracking_and_pull_air", "parsimony_override": True, "best_unconstrained_vs_champion": {"diff": -0.00017, "ci_low": -0.00039, "ci_high": 0.00004, "p_value": 0.12, "is_significant": False}},
+                    "steps": {
+                        "power_pitch_and_history": {"selected_model_family": "lightgbm", "validation": {"rmse": 0.3802, "r2": 0.0384}, "test": {"rows": 54512, "rmse": 0.3667, "mae": 0.2805, "r2": 0.0372}},
+                        "power_plus_bat_tracking": {"selected_model_family": "lightgbm", "validation": {"rmse": 0.3728, "r2": 0.0756}, "test": {"rows": 54512, "rmse": power_bt_rmse, "mae": 0.2749, "r2": 0.0741}},
+                        "power_plus_bat_tracking_and_pull_air": {"selected_model_family": "lightgbm", "validation": {"rmse": 0.3726, "r2": 0.0764}, "test": {"rows": 54512, "rmse": power_pa_rmse, "mae": 0.2745, "r2": 0.0758}},
+                    },
+                    "test_bootstraps": {
+                        "bat_tracking_vs_pitch_and_history_rmse": {"diff": -0.0071, "ci_low": -0.0077, "ci_high": -0.0064, "p_value": 0.0, "is_significant": True},
+                        "pull_air_vs_bat_tracking_rmse": {"diff": -0.00033, "ci_low": -0.00056, "ci_high": -0.00011, "p_value": 0.0067, "is_significant": True},
+                    },
+                },
+                "hr_ablation": {
+                    "champion_step": "hr_plus_bat_tracking",
+                    "parsimony_selection": {"champion": "hr_plus_bat_tracking", "best_unconstrained_model": "hr_plus_bat_tracking_and_pull_air", "parsimony_override": True},
+                    "steps": {
+                        "hr_pitch_and_history": {"selected_model_family": "lightgbm", "validation": {"log_loss": 0.1662, "roc_auc": 0.7113}, "test": {"rows": 54996, "log_loss": 0.1730, "roc_auc": 0.7149}},
+                        "hr_plus_bat_tracking": {"selected_model_family": "lightgbm", "validation": {"log_loss": 0.1461, "roc_auc": 0.8321}, "test": {"rows": 54996, "log_loss": 0.1512, "roc_auc": 0.8352}},
+                        "hr_plus_bat_tracking_and_pull_air": {"selected_model_family": "lightgbm", "validation": {"log_loss": 0.1458, "roc_auc": 0.8335}, "test": {"rows": 54996, "log_loss": 0.1511, "roc_auc": 0.8355}},
+                    },
+                    "test_bootstraps": {
+                        "bat_tracking_vs_pitch_and_history_log_loss": {"diff": -0.0219, "ci_low": -0.0235, "ci_high": -0.0200, "p_value": 0.0, "is_significant": True},
+                        "pull_air_vs_bat_tracking_log_loss": {"diff": -0.00007, "ci_low": -0.00042, "ci_high": 0.00028, "p_value": hr_pull_air_p, "is_significant": False},
+                    },
+                },
+                "process_plus_weights": {"decision_plus": 0.1713, "contact_plus": 0.3304, "power_plus": 0.4983, "alpha": 10.0, "h1_h2_batters": 276},
+                "cross_season_validation": {
+                    "qualification_min_pa": 100,
+                    "n_batters": 262,
+                    "woba_2026_test": {
+                        "predictors": {
+                            "observed_2025_woba": {"spearman_rho": 0.1865, "pearson_r": 0.1953, "r2": 0.0381},
+                            "process_plus_2025": {"spearman_rho": woba_rho, "pearson_r": 0.1955, "r2": 0.0382},
+                        },
+                        "bootstraps_spearman": {
+                            "process_plus_vs_observed_woba": {"diff": woba_rho - 0.1865, "ci_low": -0.1083, "ci_high": 0.0996, "p_value": 0.98, "is_significant": False},
+                        },
+                    },
+                    "hr_per_pa_2026_test": {
+                        "predictors": {
+                            "observed_2025_hr_per_pa": {"spearman_rho": 0.4277, "pearson_r": 0.4108, "r2": 0.1688},
+                            "power_plus_2025": {"spearman_rho": hr_rho, "pearson_r": 0.4067, "r2": 0.1654},
+                            "avg_bat_speed_2025": {"spearman_rho": 0.4766, "pearson_r": 0.4742, "r2": 0.2249},
+                        },
+                        "bootstraps_spearman": {
+                            "power_plus_vs_observed_hr_per_pa": {"diff": hr_rho - 0.4277, "ci_low": -0.0913, "ci_high": 0.0899, "p_value": 0.96, "is_significant": False},
+                        },
+                    },
+                },
+            }
+
+        eb_a = [
+            {"metric": "R", "player_weeks": 927, "smoothed_mae": 1.1294, "season_mae": 1.1467, "eb_league_mae": 1.1263, "eb_conditional_mae": 1.1294, "selected_method": "eb_conditional", "mae_delta_selected_minus_season": -0.0173, "adopted_eb": True},
+            {"metric": "SB", "player_weeks": 927, "smoothed_mae": 0.3813, "season_mae": 0.3813, "eb_league_mae": 0.3915, "eb_conditional_mae": 0.3926, "selected_method": "naive_season", "mae_delta_selected_minus_season": 0.0, "adopted_eb": False},
+        ]
+        eb_b = [
+            {"metric": "R", "player_weeks": 927, "smoothed_mae": 1.0500, "season_mae": 1.1100, "eb_league_mae": 1.0500, "eb_conditional_mae": 1.0600, "selected_method": "eb_league", "mae_delta_selected_minus_season": -0.0600, "adopted_eb": True},
+            {"metric": "SB", "player_weeks": 927, "smoothed_mae": 0.3500, "season_mae": 0.3500, "eb_league_mae": 0.3650, "eb_conditional_mae": 0.3660, "selected_method": "naive_season", "mae_delta_selected_minus_season": 0.0, "adopted_eb": False},
+        ]
+        lb_a = [{"rank": 1, "batter_name": "Alpha Slugger", "team": "WSH", "process_plus": 144.89, "decision_plus": 103.5, "contact_plus": 94.7, "power_plus": 139.7}]
+        lb_b = [{"rank": 1, "batter_name": "Beta Contact", "team": "LAD", "process_plus": 131.22, "decision_plus": 112.1, "contact_plus": 118.4, "power_plus": 119.8}]
+
+        m_a = _sample_hitter_manifest(
+            test_start="2026-06-13",
+            test_end="2026-09-03",
+            contact_bt_ll=0.3323,
+            power_bt_rmse=0.3596,
+            power_pa_rmse=0.3593,
+            hr_pull_air_p=0.6933,
+            woba_rho=0.1827,
+            hr_rho=0.4318,
+        )
+        m_b = _sample_hitter_manifest(
+            test_start="2026-07-01",
+            test_end="2026-09-20",
+            contact_bt_ll=0.3111,
+            power_bt_rmse=0.3444,
+            power_pa_rmse=0.3411,
+            hr_pull_air_p=0.4125,
+            woba_rho=0.2244,
+            hr_rho=0.4555,
+        )
+
+        nb_a = hitter_nb.build_notebook(m_a, eb_a, lb_a)
+        nb_b = hitter_nb.build_notebook(m_b, eb_b, lb_b)
+
+        self.assertEqual(nb_a["nbformat"], 4)
+        self.assertEqual(nb_b["nbformat"], 4)
+
+        md_a = "\n".join("".join(c["source"]) for c in nb_a["cells"] if c["cell_type"] == "markdown")
+        md_b = "\n".join("".join(c["source"]) for c in nb_b["cells"] if c["cell_type"] == "markdown")
+        code_a = "\n".join("".join(c["source"]) for c in nb_a["cells"] if c["cell_type"] == "code")
+
+        self.assertNotEqual(md_a, md_b)
+        self.assertIn("0.3323", md_a)
+        self.assertIn("0.6933", md_a)
+        self.assertIn("Alpha Slugger", md_a)
+        self.assertIn("power_plus_bat_tracking", md_a)
+        self.assertIn("power_plus_bat_tracking_and_pull_air", md_a)
+        self.assertIn("naive_season", md_a)
+
+        self.assertIn("0.3111", md_b)
+        self.assertIn("0.4125", md_b)
+        self.assertIn("Beta Contact", md_b)
+        self.assertNotIn("Alpha Slugger", md_b)
+        self.assertNotIn("0.3323", md_b)
+
+        # Notebook code cells must read from evidence/ds-evaluation/, never outputs/ directly
+        self.assertIn("evidence", code_a)
+        self.assertIn("hitter_process_summary.json", code_a)
+        self.assertIn("hitter_eb_validation.json", code_a)
+        self.assertNotIn("outputs/", code_a)
+        self.assertNotIn('"outputs"', code_a)
+
+        for token in FORBIDDEN_HARDCODED_TOKENS:
+            self.assertNotIn(token, md_a)
+            self.assertNotIn(token, md_b)
+
+        builder_src = (PROJECT_ROOT / "notebooks" / "build_hitter_process_notebook.py").read_text(encoding="utf-8")
+        for token in FORBIDDEN_HARDCODED_TOKENS:
+            self.assertNotIn(token, builder_src)
 
 
 if __name__ == "__main__":

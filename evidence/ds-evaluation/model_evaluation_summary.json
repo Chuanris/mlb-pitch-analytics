@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0.0",
-  "generated_at_utc": "2026-12-24T17:47:21.275821+00:00",
+  "generated_at_utc": "2026-12-25T09:49:23.584662+00:00",
   "whiff": {
-    "generated_at_utc": "2026-12-24T17:36:19.049726+00:00",
+    "generated_at_utc": "2026-12-25T09:19:29.431504+00:00",
     "source_table": "gold.training_pitch_whiff",
     "prediction_horizon": "post_release_pitch_quality",
     "target": "whiff conditional on a recorded swing",
@@ -63,9 +63,9 @@
         "hist_gradient_boosting_rolling_form_pitch_type_matchup": 0.4286606634859299,
         "hist_gradient_boosting_tuned_pitch_type_matchup": 0.42856009975528214,
         "hist_gradient_boosting_rolling_form_recent_pitch_type_matchup": 0.42875792429027,
-        "hist_gradient_boosting_physics": 0.4246341411101707,
-        "hist_gradient_boosting_physics_eb_rolling": 0.4245983329209053,
-        "lightgbm_physics_eb_rolling": 0.4226457511532514
+        "hist_gradient_boosting_physics": 0.4248698517417922,
+        "hist_gradient_boosting_physics_eb_rolling": 0.42456458019958676,
+        "lightgbm_physics_eb_rolling": 0.4226286784130773
       },
       "best_unconstrained_vs_champion": null,
       "comparisons": [
@@ -223,14 +223,14 @@
           "incumbent": "hist_gradient_boosting_rolling_form_pitch_type",
           "challenger_rank": 8,
           "incumbent_rank": 4,
-          "challenger_metric": 0.4246341411101707,
+          "challenger_metric": 0.4248698517417922,
           "incumbent_metric": 0.4282922661966351,
           "promoted": true,
           "reason": "significant_improvement",
           "bootstrap": {
-            "diff": -0.0036581250864643373,
-            "ci_low": -0.004137221001742089,
-            "ci_high": -0.003176315822332493,
+            "diff": -0.0034224144548428235,
+            "ci_low": -0.003906997455718723,
+            "ci_high": -0.002929316940774121,
             "p_value": 0.0,
             "n_clusters": 1039,
             "is_significant": true
@@ -241,32 +241,32 @@
           "incumbent": "hist_gradient_boosting_physics",
           "challenger_rank": 9,
           "incumbent_rank": 8,
-          "challenger_metric": 0.4245983329209053,
-          "incumbent_metric": 0.4246341411101707,
-          "promoted": false,
-          "reason": "within_noise_floor",
+          "challenger_metric": 0.42456458019958676,
+          "incumbent_metric": 0.4248698517417922,
+          "promoted": true,
+          "reason": "significant_improvement",
           "bootstrap": {
-            "diff": -3.580818926536952e-05,
-            "ci_low": -0.0003326606955156082,
-            "ci_high": 0.0002519904047069918,
-            "p_value": 0.798,
+            "diff": -0.0003052715422054322,
+            "ci_low": -0.0006064277151361238,
+            "ci_high": -2.1853358191575303e-05,
+            "p_value": 0.024,
             "n_clusters": 1039,
-            "is_significant": false
+            "is_significant": true
           }
         },
         {
           "challenger": "lightgbm_physics_eb_rolling",
-          "incumbent": "hist_gradient_boosting_physics",
+          "incumbent": "hist_gradient_boosting_physics_eb_rolling",
           "challenger_rank": 10,
-          "incumbent_rank": 8,
-          "challenger_metric": 0.4226457511532514,
-          "incumbent_metric": 0.4246341411101707,
+          "incumbent_rank": 9,
+          "challenger_metric": 0.4226286784130773,
+          "incumbent_metric": 0.42456458019958676,
           "promoted": true,
           "reason": "significant_improvement",
           "bootstrap": {
-            "diff": -0.0019883899569192653,
-            "ci_low": -0.0023461272960386,
-            "ci_high": -0.0016373069326622032,
+            "diff": -0.0019359017865095097,
+            "ci_low": -0.0022974451284838476,
+            "ci_high": -0.0015919798297899942,
             "p_value": 0.0,
             "n_clusters": 1039,
             "is_significant": true
@@ -286,21 +286,21 @@
       "check_end": "2026-06-12",
       "raw_check_metrics": {
         "rows": 43333,
-        "log_loss": 0.41835402906354024,
-        "brier_score": 0.13129981926437145,
-        "expected_calibration_error": 0.013684883609604825
+        "log_loss": 0.41803521187762077,
+        "brier_score": 0.1311527047752169,
+        "expected_calibration_error": 0.013381155953009219
       },
       "calibrated_check_metrics": {
         "rows": 43333,
-        "log_loss": 0.4174706100931157,
-        "brier_score": 0.13086563319816885,
-        "expected_calibration_error": 0.006169275920217272
+        "log_loss": 0.41721399463008185,
+        "brier_score": 0.13075053112836965,
+        "expected_calibration_error": 0.006997185394968714
       },
       "bootstrap_vs_raw": {
-        "diff": -0.0008834189704245886,
-        "ci_low": -0.001458899624015106,
-        "ci_high": -0.00026463950294176094,
-        "p_value": 0.01,
+        "diff": -0.0008212172475389333,
+        "ci_low": -0.0013945906658747959,
+        "ci_high": -0.00018866654565370507,
+        "p_value": 0.022,
         "n_clusters": 309,
         "is_significant": true
       },
@@ -309,17 +309,17 @@
           "accepted_candidate": true,
           "check_metrics": {
             "rows": 43333,
-            "log_loss": 0.4174706100931157,
-            "brier_score": 0.13086563319816885,
-            "expected_calibration_error": 0.006169275920217272
+            "log_loss": 0.41721399463008185,
+            "brier_score": 0.13075053112836965,
+            "expected_calibration_error": 0.006997185394968714
           },
-          "log_loss_delta": -0.0008834189704245432,
-          "ece_delta": -0.007515607689387553,
+          "log_loss_delta": -0.000821217247538919,
+          "ece_delta": -0.0063839705580405045,
           "bootstrap_vs_raw": {
-            "diff": -0.0008834189704245886,
-            "ci_low": -0.001458899624015106,
-            "ci_high": -0.00026463950294176094,
-            "p_value": 0.01,
+            "diff": -0.0008212172475389333,
+            "ci_low": -0.0013945906658747959,
+            "ci_high": -0.00018866654565370507,
+            "p_value": 0.022,
             "n_clusters": 309,
             "is_significant": true
           }
@@ -328,17 +328,17 @@
           "accepted_candidate": true,
           "check_metrics": {
             "rows": 43333,
-            "log_loss": 0.41749688251056116,
-            "brier_score": 0.13086668965604506,
-            "expected_calibration_error": 0.005622245484529902
+            "log_loss": 0.41724390767082786,
+            "brier_score": 0.13075096990882418,
+            "expected_calibration_error": 0.007680379275660083
           },
-          "log_loss_delta": -0.0008571465529790823,
-          "ece_delta": -0.008062638125074923,
+          "log_loss_delta": -0.0007913042067929088,
+          "ece_delta": -0.005700776677349136,
           "bootstrap_vs_raw": {
-            "diff": -0.0008571465529791615,
-            "ci_low": -0.0014338858226371199,
-            "ci_high": -0.00024494060888379475,
-            "p_value": 0.012,
+            "diff": -0.0007913042067928364,
+            "ci_low": -0.0013604334567467716,
+            "ci_high": -0.00017410216141972712,
+            "p_value": 0.026,
             "n_clusters": 309,
             "is_significant": true
           }
@@ -347,17 +347,17 @@
           "accepted_candidate": true,
           "check_metrics": {
             "rows": 43333,
-            "log_loss": 0.4176773331319301,
-            "brier_score": 0.13091122137105518,
-            "expected_calibration_error": 0.004679150402186742
+            "log_loss": 0.4175464428849762,
+            "brier_score": 0.13085537210206186,
+            "expected_calibration_error": 0.005986469838660957
           },
-          "log_loss_delta": -0.0006766959316101273,
-          "ece_delta": -0.009005733207418083,
+          "log_loss_delta": -0.0004887689926445504,
+          "ece_delta": -0.007394686114348262,
           "bootstrap_vs_raw": {
-            "diff": -0.0006766959316102023,
-            "ci_low": -0.0014733365469451357,
-            "ci_high": 0.00021602827638094287,
-            "p_value": 0.11,
+            "diff": -0.0004887689926445282,
+            "ci_low": -0.001257713406401861,
+            "ci_high": 0.0003726813776128398,
+            "p_value": 0.25,
             "n_clusters": 309,
             "is_significant": false
           }
@@ -371,7 +371,7 @@
         "min_child_samples": 150,
         "learning_rate": 0.05
       },
-      "best_cv_log_loss": 0.42326396779183945,
+      "best_cv_log_loss": 0.42337791467777036,
       "candidates": [
         {
           "params": {
@@ -379,11 +379,11 @@
             "min_child_samples": 100,
             "learning_rate": 0.05
           },
-          "mean_log_loss": 0.42381964608571426,
+          "mean_log_loss": 0.42384410612137585,
           "fold_log_losses": [
-            0.4239353647916385,
-            0.4193038618196849,
-            0.42821971164581946
+            0.424027915895857,
+            0.41929156574549803,
+            0.42821283672277277
           ],
           "fold_boundaries": [
             {
@@ -418,11 +418,11 @@
             "min_child_samples": 150,
             "learning_rate": 0.05
           },
-          "mean_log_loss": 0.42326396779183945,
+          "mean_log_loss": 0.42337791467777036,
           "fold_log_losses": [
-            0.4241402345457594,
-            0.41863777030256594,
-            0.4270138985271929
+            0.42458755360528,
+            0.4184224382012469,
+            0.4271237522267843
           ],
           "fold_boundaries": [
             {
@@ -457,11 +457,11 @@
             "min_child_samples": 200,
             "learning_rate": 0.03
           },
-          "mean_log_loss": 0.4252852536878476,
+          "mean_log_loss": 0.4253025268172897,
           "fold_log_losses": [
-            0.4247138445162529,
-            0.42082788366674445,
-            0.4303140328805455
+            0.4246513188775161,
+            0.4208930294432051,
+            0.43036323213114785
           ],
           "fold_boundaries": [
             {
@@ -496,11 +496,11 @@
             "min_child_samples": 100,
             "learning_rate": 0.08
           },
-          "mean_log_loss": 0.42468220677359025,
+          "mean_log_loss": 0.4248330302846341,
           "fold_log_losses": [
-            0.4251268624193032,
-            0.41981801567263144,
-            0.42910174222883607
+            0.42526536298221523,
+            0.42003877635191417,
+            0.42919495151977277
           ],
           "fold_boundaries": [
             {
@@ -535,23 +535,23 @@
       "reference_model": "hist_gradient_boosting_rolling_form_pitch_type_matchup",
       "physics_model": "hist_gradient_boosting_physics",
       "physics_eb_model": "hist_gradient_boosting_physics_eb_rolling",
-      "validation_log_loss_delta_physics_vs_reference": -0.004026522375759178,
-      "test_log_loss_delta_physics_vs_reference": -0.0044400555355222915,
+      "validation_log_loss_delta_physics_vs_reference": -0.003790811744137701,
+      "test_log_loss_delta_physics_vs_reference": -0.004351359383218512,
       "test_bootstrap_physics_vs_reference": {
-        "diff": -0.004440055535522294,
-        "ci_low": -0.004961030640982035,
-        "ci_high": -0.003956419449950796,
+        "diff": -0.004351359383218478,
+        "ci_low": -0.0048526263906020365,
+        "ci_high": -0.0038318452308482415,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
       },
-      "validation_log_loss_delta_eb_vs_physics": -3.5808189265407186e-05,
-      "test_log_loss_delta_eb_vs_physics": -0.00011940803740495554,
+      "validation_log_loss_delta_eb_vs_physics": -0.00030527154220544306,
+      "test_log_loss_delta_eb_vs_physics": -0.00024233456343858428,
       "test_bootstrap_eb_vs_physics": {
-        "diff": -0.0001194080374049056,
-        "ci_low": -0.0003727290479392614,
-        "ci_high": 0.00015085071824360184,
-        "p_value": 0.404,
+        "diff": -0.00024233456343861337,
+        "ci_low": -0.0005118330948996397,
+        "ci_high": 3.948725685892694e-05,
+        "p_value": 0.094,
         "n_clusters": 1069,
         "is_significant": false
       }
@@ -559,20 +559,20 @@
     "lightgbm_vs_hgb": {
       "lightgbm_model": "lightgbm_physics_eb_rolling",
       "hgb_model": "hist_gradient_boosting_physics_eb_rolling",
-      "validation_log_loss_delta": -0.0019525817676538937,
-      "test_log_loss_delta": -0.0014335149660952284,
+      "validation_log_loss_delta": -0.0019359017865094863,
+      "test_log_loss_delta": -0.0014194408535967429,
       "validation_bootstrap": {
-        "diff": -0.0019525817676538956,
-        "ci_low": -0.002288365771325657,
-        "ci_high": -0.0016116404815470682,
+        "diff": -0.0019359017865095097,
+        "ci_low": -0.0022974451284838476,
+        "ci_high": -0.0015919798297899942,
         "p_value": 0.0,
         "n_clusters": 1039,
         "is_significant": true
       },
       "test_bootstrap": {
-        "diff": -0.0014335149660952846,
-        "ci_low": -0.0017611186533461017,
-        "ci_high": -0.0011201166316790378,
+        "diff": -0.0014194408535967758,
+        "ci_low": -0.0017505504392790342,
+        "ci_high": -0.0011086561360881138,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
@@ -582,9 +582,9 @@
       "champion": "lightgbm_physics_eb_rolling_platt_calibrated",
       "reference": "smoothed_group_baseline",
       "metric": "log_loss",
-      "diff": -0.10156500006330571,
-      "ci_low": -0.10389022901032917,
-      "ci_high": -0.09950382254961901,
+      "diff": -0.10154646457864233,
+      "ci_low": -0.1038764617816747,
+      "ci_high": -0.09944986520240297,
       "p_value": 0.0,
       "n_clusters": 1069,
       "is_significant": true
@@ -593,14 +593,14 @@
       "champion": "lightgbm_physics_eb_rolling_platt_calibrated",
       "reference": "hist_gradient_boosting_physics_eb_rolling",
       "metric": "log_loss",
-      "diff": -0.0024695446014723786,
-      "ci_low": -0.0029413577129711994,
-      "ci_high": -0.002043372707102471,
+      "diff": -0.0024167787430790953,
+      "ci_low": -0.0028886969622372908,
+      "ci_high": -0.0019774950872755953,
       "p_value": 0.0,
       "n_clusters": 1069,
       "is_significant": true
     },
-    "champion_test_log_loss_improvement_pct_vs_baseline": 19.60112666039414,
+    "champion_test_log_loss_improvement_pct_vs_baseline": 19.59754947945215,
     "oof_artifacts": {
       "oof_2025_path": "outputs/predictions/whiff_oof_2025.parquet",
       "oof_2025_rows": 339082,
@@ -608,12 +608,12 @@
       "oof_2025_metrics": {
         "rows": 339082,
         "whiff_rate": 0.23095888310202253,
-        "predicted_whiff_rate": 0.23005190179076157,
-        "log_loss": 0.4215919727318087,
-        "brier_score": 0.1327471373013363,
-        "roc_auc": 0.7971281178817877,
-        "average_precision": 0.615602335810443,
-        "expected_calibration_error": 0.00454071543871523
+        "predicted_whiff_rate": 0.2299979516787931,
+        "log_loss": 0.42175407702478723,
+        "brier_score": 0.13279264139501576,
+        "roc_auc": 0.7968486566124855,
+        "average_precision": 0.6153890851859838,
+        "expected_calibration_error": 0.004699709918869177
       },
       "val_predictions_path": "outputs/predictions/whiff_val_predictions.parquet",
       "val_predictions_rows": 144442
@@ -887,90 +887,90 @@
         "validation": {
           "rows": 144442,
           "whiff_rate": 0.22929618808933688,
-          "predicted_whiff_rate": 0.2461816712165688,
-          "log_loss": 0.4246341411101707,
-          "brier_score": 0.13382753095653144,
-          "roc_auc": 0.7936307296360203,
-          "average_precision": 0.6073397336640095,
-          "expected_calibration_error": 0.01688548312723189
+          "predicted_whiff_rate": 0.246875231588602,
+          "log_loss": 0.4248698517417922,
+          "brier_score": 0.13394225639111748,
+          "roc_auc": 0.7935525557274901,
+          "average_precision": 0.6070497697862727,
+          "expected_calibration_error": 0.01757904349926511
         },
         "test": {
           "rows": 150947,
           "whiff_rate": 0.22739769588001085,
-          "predicted_whiff_rate": 0.24207905022263163,
-          "log_loss": 0.4191829432448533,
-          "brier_score": 0.13190513734378848,
-          "roc_auc": 0.7992810906953038,
-          "average_precision": 0.6102491175642202,
-          "expected_calibration_error": 0.014681354342620743
+          "predicted_whiff_rate": 0.24244590807027144,
+          "log_loss": 0.41927163939715706,
+          "brier_score": 0.13191591651072146,
+          "roc_auc": 0.7991035648154445,
+          "average_precision": 0.6103666307078138,
+          "expected_calibration_error": 0.01504821219026056
         }
       },
       "hist_gradient_boosting_physics_eb_rolling": {
         "validation": {
           "rows": 144442,
           "whiff_rate": 0.22929618808933688,
-          "predicted_whiff_rate": 0.24622017799439005,
-          "log_loss": 0.4245983329209053,
-          "brier_score": 0.13381091702221412,
-          "roc_auc": 0.7936508778078337,
-          "average_precision": 0.6075615498150722,
-          "expected_calibration_error": 0.01692398990505316
+          "predicted_whiff_rate": 0.24669482389733816,
+          "log_loss": 0.42456458019958676,
+          "brier_score": 0.13380182574501526,
+          "roc_auc": 0.7938765801313455,
+          "average_precision": 0.6076789145700413,
+          "expected_calibration_error": 0.017398635808001273
         },
         "test": {
           "rows": 150947,
           "whiff_rate": 0.22739769588001085,
-          "predicted_whiff_rate": 0.24213629367877962,
-          "log_loss": 0.4190635352074483,
-          "brier_score": 0.13187524340167525,
-          "roc_auc": 0.7994062052907331,
-          "average_precision": 0.6105136276465309,
-          "expected_calibration_error": 0.014738597798768717
+          "predicted_whiff_rate": 0.2427609597291634,
+          "log_loss": 0.4190293048337185,
+          "brier_score": 0.1318591274518527,
+          "roc_auc": 0.7995996657698631,
+          "average_precision": 0.610632094620328,
+          "expected_calibration_error": 0.015363263849152545
         }
       },
       "lightgbm_physics_eb_rolling": {
         "validation": {
           "rows": 144442,
           "whiff_rate": 0.22929618808933688,
-          "predicted_whiff_rate": 0.24625177903525317,
-          "log_loss": 0.4226457511532514,
-          "brier_score": 0.13320110511859118,
-          "roc_auc": 0.7967242282842816,
-          "average_precision": 0.61108688344493,
-          "expected_calibration_error": 0.016955590945916248
+          "predicted_whiff_rate": 0.24610700894531046,
+          "log_loss": 0.4226286784130773,
+          "brier_score": 0.13318356214959143,
+          "roc_auc": 0.7966945642062669,
+          "average_precision": 0.6110787225488172,
+          "expected_calibration_error": 0.016810820855973567
         },
         "test": {
           "rows": 150947,
           "whiff_rate": 0.22739769588001085,
-          "predicted_whiff_rate": 0.242251419471057,
-          "log_loss": 0.4176300202413531,
-          "brier_score": 0.13146258594789723,
-          "roc_auc": 0.8017862126958365,
-          "average_precision": 0.6129326844006023,
-          "expected_calibration_error": 0.01485372359104617
+          "predicted_whiff_rate": 0.24186214183740753,
+          "log_loss": 0.41760986398012173,
+          "brier_score": 0.13143516053806956,
+          "roc_auc": 0.801674053471451,
+          "average_precision": 0.6129701349610364,
+          "expected_calibration_error": 0.014464445957396654
         }
       },
       "lightgbm_physics_eb_rolling_platt_calibrated": {
         "validation_calibration_check": {
           "rows": 43333,
-          "log_loss": 0.4174706100931157,
-          "brier_score": 0.13086563319816885,
-          "expected_calibration_error": 0.006169275920217272
+          "log_loss": 0.41721399463008185,
+          "brier_score": 0.13075053112836965,
+          "expected_calibration_error": 0.006997185394968714
         },
         "test": {
           "rows": 150947,
           "whiff_rate": 0.22739769588001085,
-          "predicted_whiff_rate": 0.22563997769406696,
-          "log_loss": 0.41659399060597596,
-          "brier_score": 0.13101918687533565,
-          "roc_auc": 0.8017862126958365,
-          "average_precision": 0.6129326844006023,
-          "expected_calibration_error": 0.007710915683830295
+          "predicted_whiff_rate": 0.22541071693316456,
+          "log_loss": 0.41661252609063937,
+          "brier_score": 0.1310106356116809,
+          "roc_auc": 0.801674053471451,
+          "average_precision": 0.6129701349610364,
+          "expected_calibration_error": 0.007627525286077168
         }
       }
     }
   },
   "hard_hit": {
-    "generated_at_utc": "2026-12-24T16:37:21.803104+00:00",
+    "generated_at_utc": "2026-12-25T09:23:37.466984+00:00",
     "source_table": "gold.training_pitch_hard_hit",
     "prediction_horizon": "post_release_contact_quality",
     "target": "hard hit at 95+ mph conditional on a batted ball",
@@ -1031,9 +1031,9 @@
         "hist_gradient_boosting_tuned_pitch_type": 0.6025816239621069,
         "hist_gradient_boosting_rolling_form_matchup": 0.6039784700492551,
         "hist_gradient_boosting_rolling_form_pitch_type_matchup": 0.6023269857202717,
-        "hist_gradient_boosting_physics": 0.5987141809884614,
-        "hist_gradient_boosting_physics_eb_rolling": 0.598269525581586,
-        "lightgbm_physics_eb_rolling": 0.5975926274208644
+        "hist_gradient_boosting_physics": 0.5987137331018838,
+        "hist_gradient_boosting_physics_eb_rolling": 0.5981653820020599,
+        "lightgbm_physics_eb_rolling": 0.5974157764755263
       },
       "best_unconstrained_vs_champion": null,
       "comparisons": [
@@ -1212,14 +1212,14 @@
           "incumbent": "hist_gradient_boosting_rolling_form_pitch_type_matchup",
           "challenger_rank": 7,
           "incumbent_rank": 6,
-          "challenger_metric": 0.5987141809884614,
+          "challenger_metric": 0.5987137331018838,
           "incumbent_metric": 0.6023269857202717,
           "promoted": true,
           "reason": "significant_improvement",
           "bootstrap": {
-            "diff": -0.0036128047318102377,
-            "ci_low": -0.004493107361371345,
-            "ci_high": -0.0027226353816220275,
+            "diff": -0.003613252618387969,
+            "ci_low": -0.00449351460306709,
+            "ci_high": -0.0027230867682547033,
             "p_value": 0.0,
             "n_clusters": 1039,
             "is_significant": true
@@ -1230,33 +1230,33 @@
           "incumbent": "hist_gradient_boosting_physics",
           "challenger_rank": 8,
           "incumbent_rank": 7,
-          "challenger_metric": 0.598269525581586,
-          "incumbent_metric": 0.5987141809884614,
-          "promoted": false,
-          "reason": "within_noise_floor",
+          "challenger_metric": 0.5981653820020599,
+          "incumbent_metric": 0.5987137331018838,
+          "promoted": true,
+          "reason": "significant_improvement",
           "bootstrap": {
-            "diff": -0.00044465540687546026,
-            "ci_low": -0.0010299946593948126,
-            "ci_high": 0.00013564152791470326,
-            "p_value": 0.13,
+            "diff": -0.0005483510998238427,
+            "ci_low": -0.0010819221874752414,
+            "ci_high": -1.4051177014763424e-05,
+            "p_value": 0.042,
             "n_clusters": 1039,
-            "is_significant": false
+            "is_significant": true
           }
         },
         {
           "challenger": "lightgbm_physics_eb_rolling",
-          "incumbent": "hist_gradient_boosting_physics",
+          "incumbent": "hist_gradient_boosting_physics_eb_rolling",
           "challenger_rank": 9,
-          "incumbent_rank": 7,
-          "challenger_metric": 0.5975926274208644,
-          "incumbent_metric": 0.5987141809884614,
+          "incumbent_rank": 8,
+          "challenger_metric": 0.5974157764755263,
+          "incumbent_metric": 0.5981653820020599,
           "promoted": true,
           "reason": "significant_improvement",
           "bootstrap": {
-            "diff": -0.0011215535675971413,
-            "ci_low": -0.0016662803045010678,
-            "ci_high": -0.0006101361211483364,
-            "p_value": 0.0,
+            "diff": -0.0007496055265335573,
+            "ci_low": -0.0013047604835505627,
+            "ci_high": -0.00023498495072499305,
+            "p_value": 0.012,
             "n_clusters": 1039,
             "is_significant": true
           }
@@ -1275,21 +1275,21 @@
       "check_end": "2026-06-12",
       "raw_check_metrics": {
         "rows": 15879,
-        "log_loss": 0.5970142469253673,
-        "brier_score": 0.2069230644610002,
-        "expected_calibration_error": 0.010856992537228076
+        "log_loss": 0.5968423338506218,
+        "brier_score": 0.20684359275832115,
+        "expected_calibration_error": 0.010557112093315979
       },
       "calibrated_check_metrics": {
         "rows": 15879,
-        "log_loss": 0.596668337192975,
-        "brier_score": 0.20685417968226605,
-        "expected_calibration_error": 0.00741768991542154
+        "log_loss": 0.5965367018463991,
+        "brier_score": 0.20678920678464557,
+        "expected_calibration_error": 0.008086347585177896
       },
       "bootstrap_vs_raw": {
-        "diff": -0.000345909732392351,
-        "ci_low": -0.0008139096134500253,
-        "ci_high": 0.0001478880213450837,
-        "p_value": 0.15,
+        "diff": -0.0003056320042227109,
+        "ci_low": -0.0007783576362983202,
+        "ci_high": 0.0001917194024346319,
+        "p_value": 0.208,
         "n_clusters": 310,
         "is_significant": false
       },
@@ -1298,17 +1298,17 @@
           "accepted_candidate": true,
           "check_metrics": {
             "rows": 15879,
-            "log_loss": 0.5969176672546672,
-            "brier_score": 0.2069099070606279,
-            "expected_calibration_error": 0.010715894281820876
+            "log_loss": 0.5967578015123431,
+            "brier_score": 0.20683391237183454,
+            "expected_calibration_error": 0.009553418873095
           },
-          "log_loss_delta": -9.65796707000921e-05,
-          "ece_delta": -0.00014109825540719982,
+          "log_loss_delta": -8.453233827865336e-05,
+          "ece_delta": -0.0010036932202209786,
           "bootstrap_vs_raw": {
-            "diff": -9.657967070021813e-05,
-            "ci_low": -0.0005133858472897199,
-            "ci_high": 0.00031789856250662846,
-            "p_value": 0.678,
+            "diff": -8.453233827864636e-05,
+            "ci_low": -0.0004986180003039701,
+            "ci_high": 0.0003359457773801085,
+            "p_value": 0.712,
             "n_clusters": 310,
             "is_significant": false
           }
@@ -1317,17 +1317,17 @@
           "accepted_candidate": true,
           "check_metrics": {
             "rows": 15879,
-            "log_loss": 0.596668337192975,
-            "brier_score": 0.20685417968226605,
-            "expected_calibration_error": 0.00741768991542154
+            "log_loss": 0.5965367018463991,
+            "brier_score": 0.20678920678464557,
+            "expected_calibration_error": 0.008086347585177896
           },
-          "log_loss_delta": -0.00034590973239234657,
-          "ece_delta": -0.003439302621806536,
+          "log_loss_delta": -0.0003056320042227334,
+          "ece_delta": -0.0024707645081380823,
           "bootstrap_vs_raw": {
-            "diff": -0.000345909732392351,
-            "ci_low": -0.0008139096134500253,
-            "ci_high": 0.0001478880213450837,
-            "p_value": 0.15,
+            "diff": -0.0003056320042227109,
+            "ci_low": -0.0007783576362983202,
+            "ci_high": 0.0001917194024346319,
+            "p_value": 0.208,
             "n_clusters": 310,
             "is_significant": false
           }
@@ -1336,17 +1336,17 @@
           "accepted_candidate": true,
           "check_metrics": {
             "rows": 15879,
-            "log_loss": 0.5968179742008582,
-            "brier_score": 0.2069279909940322,
-            "expected_calibration_error": 0.008268259861080587
+            "log_loss": 0.596816407032794,
+            "brier_score": 0.20692547852316243,
+            "expected_calibration_error": 0.007562151192830569
           },
-          "log_loss_delta": -0.0001962727245090612,
-          "ece_delta": -0.0025887326761474885,
+          "log_loss_delta": -2.5926817827759407e-05,
+          "ece_delta": -0.00299496090048541,
           "bootstrap_vs_raw": {
-            "diff": -0.00019627272450898657,
-            "ci_low": -0.0009763218044644294,
-            "ci_high": 0.0005941325963892734,
-            "p_value": 0.616,
+            "diff": -2.592681782770012e-05,
+            "ci_low": -0.0008028605814119171,
+            "ci_high": 0.0007196571899752984,
+            "p_value": 0.922,
             "n_clusters": 310,
             "is_significant": false
           }
@@ -1360,7 +1360,7 @@
         "min_child_samples": 200,
         "learning_rate": 0.03
       },
-      "best_cv_log_loss": 0.602311556550003,
+      "best_cv_log_loss": 0.60220635004006,
       "candidates": [
         {
           "params": {
@@ -1368,11 +1368,11 @@
             "min_child_samples": 100,
             "learning_rate": 0.05
           },
-          "mean_log_loss": 0.6026082615197175,
+          "mean_log_loss": 0.6031521111688685,
           "fold_log_losses": [
-            0.6058226041265572,
-            0.6034334130981198,
-            0.5985687673344752
+            0.6064531453354314,
+            0.6037983762658861,
+            0.599204811905288
           ],
           "fold_boundaries": [
             {
@@ -1407,11 +1407,11 @@
             "min_child_samples": 150,
             "learning_rate": 0.05
           },
-          "mean_log_loss": 0.6045182112987791,
+          "mean_log_loss": 0.6043858462913912,
           "fold_log_losses": [
-            0.6098172403861309,
-            0.6050501518769548,
-            0.5986872416332519
+            0.6100996165123014,
+            0.6044513994490924,
+            0.5986065229127798
           ],
           "fold_boundaries": [
             {
@@ -1446,11 +1446,11 @@
             "min_child_samples": 200,
             "learning_rate": 0.03
           },
-          "mean_log_loss": 0.602311556550003,
+          "mean_log_loss": 0.60220635004006,
           "fold_log_losses": [
-            0.6041186372473295,
-            0.6034452450480075,
-            0.5993707873546721
+            0.6036121419061136,
+            0.6036974935189897,
+            0.5993094146950768
           ],
           "fold_boundaries": [
             {
@@ -1485,11 +1485,11 @@
             "min_child_samples": 100,
             "learning_rate": 0.08
           },
-          "mean_log_loss": 0.6033409464933198,
+          "mean_log_loss": 0.6033423213752979,
           "fold_log_losses": [
-            0.6067010454479042,
-            0.6036831331805862,
-            0.5996386608514689
+            0.6065331013557709,
+            0.6037814018071912,
+            0.5997124609629313
           ],
           "fold_boundaries": [
             {
@@ -1524,23 +1524,23 @@
       "reference_model": "hist_gradient_boosting_rolling_form_pitch_type",
       "physics_model": "hist_gradient_boosting_physics",
       "physics_eb_model": "hist_gradient_boosting_physics_eb_rolling",
-      "validation_log_loss_delta_physics_vs_reference": -0.0037442482547016542,
-      "test_log_loss_delta_physics_vs_reference": -0.0041026163171978824,
+      "validation_log_loss_delta_physics_vs_reference": -0.003744696141279258,
+      "test_log_loss_delta_physics_vs_reference": -0.004102684017840752,
       "test_bootstrap_physics_vs_reference": {
-        "diff": -0.004102616317197785,
-        "ci_low": -0.0049773279896764095,
-        "ci_high": -0.0032720441000493477,
+        "diff": -0.0041026840178406965,
+        "ci_low": -0.004977372731548314,
+        "ci_high": -0.0032721127627654803,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
       },
-      "validation_log_loss_delta_eb_vs_physics": -0.00044465540687543825,
-      "test_log_loss_delta_eb_vs_physics": -0.0003979477923768959,
+      "validation_log_loss_delta_eb_vs_physics": -0.0005483510998238739,
+      "test_log_loss_delta_eb_vs_physics": -0.0002085819678832035,
       "test_bootstrap_eb_vs_physics": {
-        "diff": -0.000397947792376934,
-        "ci_low": -0.0009865594125309358,
-        "ci_high": 0.0001516299077806201,
-        "p_value": 0.178,
+        "diff": -0.00020858196788320306,
+        "ci_low": -0.0007353308931539125,
+        "ci_high": 0.00028271932093027055,
+        "p_value": 0.444,
         "n_clusters": 1069,
         "is_significant": false
       }
@@ -1548,20 +1548,20 @@
     "lightgbm_vs_hgb": {
       "lightgbm_model": "lightgbm_physics_eb_rolling",
       "hgb_model": "hist_gradient_boosting_physics_eb_rolling",
-      "validation_log_loss_delta": -0.000676898160721584,
-      "test_log_loss_delta": -0.0009022465517716238,
+      "validation_log_loss_delta": -0.000749605526533581,
+      "test_log_loss_delta": -0.0011967837889939048,
       "validation_bootstrap": {
-        "diff": -0.000676898160721681,
-        "ci_low": -0.0012956586849578462,
-        "ci_high": -9.166433139251496e-05,
-        "p_value": 0.016,
+        "diff": -0.0007496055265335573,
+        "ci_low": -0.0013047604835505627,
+        "ci_high": -0.00023498495072499305,
+        "p_value": 0.012,
         "n_clusters": 1039,
         "is_significant": true
       },
       "test_bootstrap": {
-        "diff": -0.000902246551771594,
-        "ci_low": -0.0015310790916050136,
-        "ci_high": -0.0003056536950417488,
+        "diff": -0.0011967837889939104,
+        "ci_low": -0.001687214043966989,
+        "ci_high": -0.0006837115490463608,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
@@ -1571,9 +1571,9 @@
       "champion": "lightgbm_physics_eb_rolling_beta_calibrated",
       "reference": "smoothed_group_baseline",
       "metric": "log_loss",
-      "diff": -0.06934411945239972,
-      "ci_low": -0.07208836902313982,
-      "ci_high": -0.06662751360921812,
+      "diff": -0.0694140522347599,
+      "ci_low": -0.07220112922270856,
+      "ci_high": -0.06659956451694304,
       "p_value": 0.0,
       "n_clusters": 1069,
       "is_significant": true
@@ -1582,14 +1582,14 @@
       "champion": "lightgbm_physics_eb_rolling_beta_calibrated",
       "reference": "hist_gradient_boosting_physics_eb_rolling",
       "metric": "log_loss",
-      "diff": -0.0011604707906508192,
-      "ci_low": -0.0017917126189770332,
-      "ci_high": -0.0005805916835450486,
+      "diff": -0.0014197016968618193,
+      "ci_low": -0.0019445107221346479,
+      "ci_high": -0.0008535460323447211,
       "p_value": 0.0,
       "n_clusters": 1069,
       "is_significant": true
     },
-    "champion_test_log_loss_improvement_pct_vs_baseline": 10.536227315449828,
+    "champion_test_log_loss_improvement_pct_vs_baseline": 10.546852984901944,
     "oof_artifacts": {
       "oof_2025_path": "outputs/predictions/hard_hit_oof_2025.parquet",
       "oof_2025_rows": 124452,
@@ -1597,12 +1597,12 @@
       "oof_2025_metrics": {
         "rows": 124452,
         "hard_hit_rate": 0.4105116832192331,
-        "predicted_hard_hit_rate": 0.41067586655078303,
-        "log_loss": 0.6006763780944347,
-        "brier_score": 0.208271462520217,
-        "roc_auc": 0.7173206713752284,
-        "average_precision": 0.6077551604831416,
-        "expected_calibration_error": 0.0062347595180240285
+        "predicted_hard_hit_rate": 0.4105391483261624,
+        "log_loss": 0.6006487118143036,
+        "brier_score": 0.20826119340727067,
+        "roc_auc": 0.7173516187313411,
+        "average_precision": 0.6077721285031406,
+        "expected_calibration_error": 0.006026385373546806
       },
       "val_predictions_path": "outputs/predictions/hard_hit_val_predictions.parquet",
       "val_predictions_rows": 52928
@@ -1876,90 +1876,90 @@
         "validation": {
           "rows": 52928,
           "hard_hit_rate": 0.3957640568319226,
-          "predicted_hard_hit_rate": 0.38815525110915877,
-          "log_loss": 0.5987141809884614,
-          "brier_score": 0.20751983447609376,
-          "roc_auc": 0.7136426722622299,
-          "average_precision": 0.5855366864269633,
-          "expected_calibration_error": 0.009434612160925128
+          "predicted_hard_hit_rate": 0.388155367296323,
+          "log_loss": 0.5987137331018838,
+          "brier_score": 0.20751965999462355,
+          "roc_auc": 0.7136430230577109,
+          "average_precision": 0.5855368809951764,
+          "expected_calibration_error": 0.009408043017382078
         },
         "test": {
           "rows": 54819,
           "hard_hit_rate": 0.37990477754063373,
-          "predicted_hard_hit_rate": 0.38380016564699054,
-          "log_loss": 0.5903637237421941,
-          "brier_score": 0.20407906677695303,
-          "roc_auc": 0.7161542379111958,
-          "average_precision": 0.5748565731018156,
-          "expected_calibration_error": 0.004804503806580144
+          "predicted_hard_hit_rate": 0.3838001501756176,
+          "log_loss": 0.5903636560415513,
+          "brier_score": 0.20407903727919036,
+          "roc_auc": 0.7161543579781704,
+          "average_precision": 0.5748568083517979,
+          "expected_calibration_error": 0.0047898767529393985
         }
       },
       "hist_gradient_boosting_physics_eb_rolling": {
         "validation": {
           "rows": 52928,
           "hard_hit_rate": 0.3957640568319226,
-          "predicted_hard_hit_rate": 0.3884415937687278,
-          "log_loss": 0.598269525581586,
-          "brier_score": 0.20731382103849785,
-          "roc_auc": 0.7143273877226183,
-          "average_precision": 0.5862570536322622,
-          "expected_calibration_error": 0.008929479962915064
+          "predicted_hard_hit_rate": 0.3885453140079664,
+          "log_loss": 0.5981653820020599,
+          "brier_score": 0.2072542666749739,
+          "roc_auc": 0.7144913719216732,
+          "average_precision": 0.5874868561710762,
+          "expected_calibration_error": 0.009091271567188369
         },
         "test": {
           "rows": 54819,
           "hard_hit_rate": 0.37990477754063373,
-          "predicted_hard_hit_rate": 0.3837132776635615,
-          "log_loss": 0.5899657759498173,
-          "brier_score": 0.20390903099156266,
-          "roc_auc": 0.7169132843736373,
-          "average_precision": 0.5744038637787854,
-          "expected_calibration_error": 0.007463158010901137
+          "predicted_hard_hit_rate": 0.3836307762801529,
+          "log_loss": 0.5901550740736681,
+          "brier_score": 0.20395996443694767,
+          "roc_auc": 0.7167485849732723,
+          "average_precision": 0.5741399451436382,
+          "expected_calibration_error": 0.006822649729543773
         }
       },
       "lightgbm_physics_eb_rolling": {
         "validation": {
           "rows": 52928,
           "hard_hit_rate": 0.3957640568319226,
-          "predicted_hard_hit_rate": 0.3877209071652067,
-          "log_loss": 0.5975926274208644,
-          "brier_score": 0.20702279548523603,
-          "roc_auc": 0.7154906270306067,
-          "average_precision": 0.5884600049622972,
-          "expected_calibration_error": 0.011319476271438662
+          "predicted_hard_hit_rate": 0.3874103153780351,
+          "log_loss": 0.5974157764755263,
+          "brier_score": 0.20695875546467332,
+          "roc_auc": 0.7156432051519133,
+          "average_precision": 0.5892781503267992,
+          "expected_calibration_error": 0.010984535225732487
         },
         "test": {
           "rows": 54819,
           "hard_hit_rate": 0.37990477754063373,
-          "predicted_hard_hit_rate": 0.38223781896968295,
-          "log_loss": 0.5890635293980456,
-          "brier_score": 0.2035071784999401,
-          "roc_auc": 0.718311153530632,
-          "average_precision": 0.5771402578183326,
-          "expected_calibration_error": 0.007918234461984093
+          "predicted_hard_hit_rate": 0.38179415211767576,
+          "log_loss": 0.5889582902846742,
+          "brier_score": 0.20346558343514004,
+          "roc_auc": 0.71843526464339,
+          "average_precision": 0.5774514951822872,
+          "expected_calibration_error": 0.008445791168834165
         }
       },
       "lightgbm_physics_eb_rolling_beta_calibrated": {
         "validation_calibration_check": {
           "rows": 15879,
-          "log_loss": 0.596668337192975,
-          "brier_score": 0.20685417968226605,
-          "expected_calibration_error": 0.00741768991542154
+          "log_loss": 0.5965367018463991,
+          "brier_score": 0.20678920678464557,
+          "expected_calibration_error": 0.008086347585177896
         },
         "test": {
           "rows": 54819,
           "hard_hit_rate": 0.37990477754063373,
-          "predicted_hard_hit_rate": 0.39009443943660516,
-          "log_loss": 0.5888053051591664,
-          "brier_score": 0.20353523622921463,
-          "roc_auc": 0.718311153530632,
-          "average_precision": 0.5771402578183326,
-          "expected_calibration_error": 0.01130162217111723
+          "predicted_hard_hit_rate": 0.3899580607074077,
+          "log_loss": 0.5887353723768062,
+          "brier_score": 0.2034977540986682,
+          "roc_auc": 0.71843526464339,
+          "average_precision": 0.5774514951822872,
+          "expected_calibration_error": 0.011221533813223494
         }
       }
     }
   },
   "run_value": {
-    "generated_at_utc": "2026-12-24T16:42:47.910488+00:00",
+    "generated_at_utc": "2026-12-25T09:28:14.845231+00:00",
     "source_table": "gold.training_pitch_run_value",
     "prediction_horizon": "post_release_pitch_quality",
     "target": "delta_run_exp (expected run value per pitch; lower is better for pitcher)",
@@ -1983,15 +1983,15 @@
     "selected_models": {
       "stuff": "hist_gradient_boosting",
       "location": "lightgbm",
-      "pitching_plus": "hist_gradient_boosting"
+      "pitching_plus": "lightgbm"
     },
     "plus_calibration": {
       "fit_scope": "2025_pitcher_grouped_5fold_oof",
       "direction": "higher_plus_means_lower_expected_run_value_better_for_pitcher",
       "formula": "100.0 - 10.0 * (pred - ref_mean) / ref_std",
       "stuff": {
-        "mean": -3.3556348077650404e-05,
-        "std": 0.005575363167142057,
+        "mean": -4.720366149903299e-05,
+        "std": 0.00521623635661734,
         "rows": 709909
       },
       "location": {
@@ -2000,8 +2000,8 @@
         "rows": 709909
       },
       "pitching_plus": {
-        "mean": -0.00023320773977064825,
-        "std": 0.03613822416257344,
+        "mean": -1.2429621570965702e-05,
+        "std": 0.03704007802785124,
         "rows": 709909
       }
     },
@@ -2010,9 +2010,9 @@
         "model": "stuff",
         "reference": "constant_mean_baseline",
         "metric": "rmse",
-        "diff": -7.385167906431844e-05,
-        "ci_low": -0.00010057034295995887,
-        "ci_high": -5.1892546414352564e-05,
+        "diff": -7.557435050012384e-05,
+        "ci_low": -0.00010218177420252064,
+        "ci_high": -5.250493665185027e-05,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
@@ -2032,9 +2032,9 @@
         "model": "pitching_plus",
         "reference": "constant_mean_baseline",
         "metric": "rmse",
-        "diff": -0.003731074481207214,
-        "ci_low": -0.003878269627149609,
-        "ci_high": -0.003578830306027493,
+        "diff": -0.003742961596117228,
+        "ci_low": -0.0038903564645174013,
+        "ci_high": -0.00359559652678297,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
@@ -2043,9 +2043,9 @@
         "model": "pitching_plus",
         "reference": "stuff",
         "metric": "rmse",
-        "diff": -0.0036572228021428954,
-        "ci_low": -0.0038000003108389344,
-        "ci_high": -0.0035080212935117315,
+        "diff": -0.003667387245617104,
+        "ci_low": -0.0038091345059205507,
+        "ci_high": -0.003519593255825771,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
@@ -2054,9 +2054,9 @@
         "model": "pitching_plus",
         "reference": "location",
         "metric": "rmse",
-        "diff": -0.0001523011265903429,
-        "ci_low": -0.00020505151517236225,
-        "ci_high": -0.00010353844509394598,
+        "diff": -0.00016418824150035705,
+        "ci_low": -0.0002174993345557541,
+        "ci_high": -0.00011144554989378985,
         "p_value": 0.0,
         "n_clusters": 1069,
         "is_significant": true
@@ -2089,71 +2089,71 @@
         "validation": {
           "rows": 306135,
           "observed_mean_run_exp": -0.0006378427817792802,
-          "predicted_mean_run_exp": -0.0006116191633775438,
-          "rmse": 0.2184514843710207,
-          "mae": 0.11717807240615911,
-          "r2": 0.0006917323924316987,
-          "mean_bias": 2.6223618401736627e-05
+          "predicted_mean_run_exp": -0.0006124084154951715,
+          "rmse": 0.21845276311384065,
+          "mae": 0.11719129162097996,
+          "r2": 0.00068003311727316,
+          "mean_bias": 2.5434366284109008e-05
         },
         "test": {
           "rows": 313857,
           "observed_mean_run_exp": 2.191125257681067e-05,
-          "predicted_mean_run_exp": -0.00039990060870765076,
-          "rmse": 0.22277637990952948,
-          "mae": 0.11773494994744575,
-          "r2": 0.000660218090771103,
-          "mean_bias": -0.00042181186128446114
+          "predicted_mean_run_exp": -0.0003763632814209219,
+          "rmse": 0.22277465723809367,
+          "mae": 0.11774821663380838,
+          "r2": 0.000675673296942958,
+          "mean_bias": -0.00039827453399773227
         },
         "candidates": {
           "hist_gradient_boosting": {
             "validation": {
               "rows": 306135,
               "observed_mean_run_exp": -0.0006378427817792802,
-              "predicted_mean_run_exp": -0.0006116191633775438,
-              "rmse": 0.2184514843710207,
-              "mae": 0.11717807240615911,
-              "r2": 0.0006917323924316987,
-              "mean_bias": 2.6223618401736627e-05
+              "predicted_mean_run_exp": -0.0006124084154951715,
+              "rmse": 0.21845276311384065,
+              "mae": 0.11719129162097996,
+              "r2": 0.00068003311727316,
+              "mean_bias": 2.5434366284109008e-05
             },
             "test": {
               "rows": 313857,
               "observed_mean_run_exp": 2.191125257681067e-05,
-              "predicted_mean_run_exp": -0.00039990060870765076,
-              "rmse": 0.22277637990952948,
-              "mae": 0.11773494994744575,
-              "r2": 0.000660218090771103,
-              "mean_bias": -0.00042181186128446114
+              "predicted_mean_run_exp": -0.0003763632814209219,
+              "rmse": 0.22277465723809367,
+              "mae": 0.11774821663380838,
+              "r2": 0.000675673296942958,
+              "mean_bias": -0.00039827453399773227
             }
           },
           "lightgbm": {
             "validation": {
               "rows": 306135,
               "observed_mean_run_exp": -0.0006378427817792802,
-              "predicted_mean_run_exp": -0.0006534138154668921,
-              "rmse": 0.2184783741832957,
-              "mae": 0.11729030582100193,
-              "r2": 0.00044570187792170035,
-              "mean_bias": -1.557103368761138e-05
+              "predicted_mean_run_exp": -0.0006747447320421037,
+              "rmse": 0.2184680249463917,
+              "mae": 0.11727867678275508,
+              "r2": 0.0005403966435513219,
+              "mean_bias": -3.6901950262823356e-05
             },
             "test": {
               "rows": 313857,
               "observed_mean_run_exp": 2.191125257681067e-05,
-              "predicted_mean_run_exp": -0.0002998013861478476,
-              "rmse": 0.2227883793913677,
-              "mae": 0.11784786478343988,
-              "r2": 0.0005525596170953273,
-              "mean_bias": -0.0003217126387246581
+              "predicted_mean_run_exp": -0.0002930999924450002,
+              "rmse": 0.22279777890270308,
+              "mae": 0.1178569021534743,
+              "r2": 0.00046822383849465243,
+              "mean_bias": -0.00031501124502181064
             }
           }
         },
         "oof_2025": {
           "rows": 709909,
           "observed_mean_run_exp": -0.000328023732619251,
-          "predicted_mean_run_exp": -3.3556348077650404e-05,
-          "rmse": 0.2222286206114588,
-          "mae": 0.1178617406329861,
-          "r2": 0.00031846972247639993,
-          "mean_bias": 0.00029446738454160084
+          "predicted_mean_run_exp": -4.720366149903299e-05,
+          "rmse": 0.22222620506913082,
+          "mae": 0.1178467574311933,
+          "r2": 0.0003402019360893016,
+          "mean_bias": 0.0002808200711202182
         }
       },
       "location": {
@@ -2170,11 +2170,11 @@
         "test": {
           "rows": 313857,
           "observed_mean_run_exp": 2.191125257681067e-05,
-          "predicted_mean_run_exp": 0.000980973505603538,
+          "predicted_mean_run_exp": 0.0009809735056035378,
           "rmse": 0.21927145823397692,
           "mae": 0.10439898548659168,
           "r2": 0.031857911053663424,
-          "mean_bias": 0.0009590622530267276
+          "mean_bias": 0.0009590622530267277
         },
         "candidates": {
           "hist_gradient_boosting": {
@@ -2210,11 +2210,11 @@
             "test": {
               "rows": 313857,
               "observed_mean_run_exp": 2.191125257681067e-05,
-              "predicted_mean_run_exp": 0.000980973505603538,
+              "predicted_mean_run_exp": 0.0009809735056035378,
               "rmse": 0.21927145823397692,
               "mae": 0.10439898548659168,
               "r2": 0.031857911053663424,
-              "mean_bias": 0.0009590622530267276
+              "mean_bias": 0.0009590622530267277
             }
           }
         },
@@ -2225,79 +2225,79 @@
           "rmse": 0.218831201044914,
           "mae": 0.10555045454976052,
           "r2": 0.030650981043358727,
-          "mean_bias": 1.749261634420075e-06
+          "mean_bias": 1.749261634420035e-06
         }
       },
       "pitching_plus": {
-        "selected_model_family": "hist_gradient_boosting",
+        "selected_model_family": "lightgbm",
         "validation": {
           "rows": 306135,
           "observed_mean_run_exp": -0.0006378427817792802,
-          "predicted_mean_run_exp": 0.0008930866759880292,
-          "rmse": 0.21445593984168246,
-          "mae": 0.1034398899062714,
-          "r2": 0.03691273681922036,
-          "mean_bias": 0.0015309294577673094
+          "predicted_mean_run_exp": 0.0008688261494057061,
+          "rmse": 0.21445061202080565,
+          "mae": 0.10344846536618708,
+          "r2": 0.03696058900455024,
+          "mean_bias": 0.0015066689311849864
         },
         "test": {
           "rows": 313857,
           "observed_mean_run_exp": 2.191125257681067e-05,
-          "predicted_mean_run_exp": 0.0009506137926384854,
-          "rmse": 0.21911915710738658,
-          "mae": 0.10430631968750693,
-          "r2": 0.033202344338081335,
-          "mean_bias": 0.000928702540061675
+          "predicted_mean_run_exp": 0.0010011661674192293,
+          "rmse": 0.21910726999247657,
+          "mae": 0.1043432943170684,
+          "r2": 0.03330723816160275,
+          "mean_bias": 0.000979254914842419
         },
         "candidates": {
           "hist_gradient_boosting": {
             "validation": {
               "rows": 306135,
               "observed_mean_run_exp": -0.0006378427817792802,
-              "predicted_mean_run_exp": 0.0008930866759880292,
-              "rmse": 0.21445593984168246,
-              "mae": 0.1034398899062714,
-              "r2": 0.03691273681922036,
-              "mean_bias": 0.0015309294577673094
+              "predicted_mean_run_exp": 0.0009080453817779409,
+              "rmse": 0.21448159733604188,
+              "mae": 0.10346694440331726,
+              "r2": 0.036682275641818696,
+              "mean_bias": 0.0015458881635572214
             },
             "test": {
               "rows": 313857,
               "observed_mean_run_exp": 2.191125257681067e-05,
-              "predicted_mean_run_exp": 0.0009506137926384854,
-              "rmse": 0.21911915710738658,
-              "mae": 0.10430631968750693,
-              "r2": 0.033202344338081335,
-              "mean_bias": 0.000928702540061675
+              "predicted_mean_run_exp": 0.0009726877531076843,
+              "rmse": 0.21913409104829903,
+              "mae": 0.10434012973262949,
+              "r2": 0.0330705567640075,
+              "mean_bias": 0.000950776500530874
             }
           },
           "lightgbm": {
             "validation": {
               "rows": 306135,
               "observed_mean_run_exp": -0.0006378427817792802,
-              "predicted_mean_run_exp": 0.0008194903499283636,
-              "rmse": 0.21447291037597907,
-              "mae": 0.10341253144481073,
-              "r2": 0.03676030688772702,
-              "mean_bias": 0.0014573331317076438
+              "predicted_mean_run_exp": 0.0008688261494057061,
+              "rmse": 0.21445061202080565,
+              "mae": 0.10344846536618708,
+              "r2": 0.03696058900455024,
+              "mean_bias": 0.0015066689311849864
             },
             "test": {
               "rows": 313857,
               "observed_mean_run_exp": 2.191125257681067e-05,
-              "predicted_mean_run_exp": 0.0009754135341082667,
-              "rmse": 0.21910007118033897,
-              "mae": 0.1043002349761913,
-              "r2": 0.03337075887697827,
-              "mean_bias": 0.0009535022815314564
+              "predicted_mean_run_exp": 0.0010011661674192293,
+              "rmse": 0.21910726999247657,
+              "mae": 0.1043432943170684,
+              "r2": 0.03330723816160275,
+              "mean_bias": 0.000979254914842419
             }
           }
         },
         "oof_2025": {
           "rows": 709909,
           "observed_mean_run_exp": -0.000328023732619251,
-          "predicted_mean_run_exp": -0.00023320773977064825,
-          "rmse": 0.21878564868829337,
-          "mae": 0.1055498950827914,
-          "r2": 0.03105450244409602,
-          "mean_bias": 9.481599284860309e-05
+          "predicted_mean_run_exp": -1.2429621570965702e-05,
+          "rmse": 0.21873904152820994,
+          "mae": 0.10559269615125352,
+          "r2": 0.03146728077822003,
+          "mean_bias": 0.0003155941110482856
         }
       }
     }
@@ -2310,43 +2310,43 @@
       "team": "ATL",
       "pitcher_throws": "L",
       "pitches": 1031,
-      "stuff_plus": 111.47032404178728,
+      "stuff_plus": 111.02962972466162,
       "location_plus": 101.6120327998548,
-      "pitching_plus": 102.61473697694016,
-      "expected_run_value_per_100": -0.9682402839653954,
+      "pitching_plus": 102.82850274428915,
+      "expected_run_value_per_100": -1.0489225856617097,
       "observed_run_value_per_100": -1.5187196896217263,
       "first_game_date": "2026-06-20",
       "last_game_date": "2026-08-27"
     },
     {
       "rank": 2,
+      "pitcher_id": 643511,
+      "pitcher_name": "Rogers, Tyler",
+      "team": "TOR",
+      "pitcher_throws": "R",
+      "pitches": 465,
+      "stuff_plus": 111.75807171263436,
+      "location_plus": 99.84320365088,
+      "pitching_plus": 102.8237468067908,
+      "expected_run_value_per_100": -1.0471609827013693,
+      "observed_run_value_per_100": -0.6913978494623657,
+      "first_game_date": "2026-06-13",
+      "last_game_date": "2026-09-03"
+    },
+    {
+      "rank": 3,
       "pitcher_id": 594027,
       "pitcher_name": "Guerrero, Tyron",
       "team": "BOS",
       "pitcher_throws": "R",
       "pitches": 439,
-      "stuff_plus": 117.74990666197908,
+      "stuff_plus": 116.67370630826976,
       "location_plus": 100.1351201882812,
-      "pitching_plus": 102.32630458853004,
-      "expected_run_value_per_100": -0.8640059408842762,
+      "pitching_plus": 102.10470823258127,
+      "expected_run_value_per_100": -0.7808285337638045,
       "observed_run_value_per_100": -0.98496583143508,
       "first_game_date": "2026-06-13",
       "last_game_date": "2026-08-31"
-    },
-    {
-      "rank": 3,
-      "pitcher_id": 678606,
-      "pitcher_name": "Ferrer, José A.",
-      "team": "SEA",
-      "pitcher_throws": "L",
-      "pitches": 444,
-      "stuff_plus": 113.08405357285292,
-      "location_plus": 100.29496864798791,
-      "pitching_plus": 101.94943265986126,
-      "expected_run_value_per_100": -0.7278111184961438,
-      "observed_run_value_per_100": 0.702027027027027,
-      "first_game_date": "2026-06-13",
-      "last_game_date": "2026-09-02"
     },
     {
       "rank": 4,
@@ -2355,178 +2355,178 @@
       "team": "LAD",
       "pitcher_throws": "R",
       "pitches": 321,
-      "stuff_plus": 106.95180699855936,
+      "stuff_plus": 106.28085187072672,
       "location_plus": 100.81988051060236,
-      "pitching_plus": 101.88812101976345,
-      "expected_run_value_per_100": -0.7056541805598464,
+      "pitching_plus": 102.02076584189464,
+      "expected_run_value_per_100": -0.7497362067550344,
       "observed_run_value_per_100": 0.2414330218068534,
       "first_game_date": "2026-07-07",
       "last_game_date": "2026-09-03"
     },
     {
       "rank": 5,
-      "pitcher_id": 656730,
-      "pitcher_name": "Megill, Trevor",
-      "team": "MIL",
-      "pitcher_throws": "R",
-      "pitches": 363,
-      "stuff_plus": 109.8103232153803,
-      "location_plus": 100.37311870391603,
-      "pitching_plus": 101.79714121855864,
-      "expected_run_value_per_100": -0.6727756960577933,
-      "observed_run_value_per_100": -4.318457300275482,
-      "first_game_date": "2026-06-13",
-      "last_game_date": "2026-09-02"
-    },
-    {
-      "rank": 6,
-      "pitcher_id": 676477,
-      "pitcher_name": "Whitlock, Garrett",
-      "team": "BOS",
-      "pitcher_throws": "R",
-      "pitches": 311,
-      "stuff_plus": 104.58577030906991,
-      "location_plus": 101.10437291164124,
-      "pitching_plus": 101.78313221026686,
-      "expected_run_value_per_100": -0.6677130892383505,
-      "observed_run_value_per_100": -3.157234726688104,
-      "first_game_date": "2026-06-13",
-      "last_game_date": "2026-09-03"
-    },
-    {
-      "rank": 7,
-      "pitcher_id": 642528,
-      "pitcher_name": "Loáisiga, Jonathan",
-      "team": "AZ",
-      "pitcher_throws": "R",
-      "pitches": 415,
-      "stuff_plus": 103.98227548083322,
-      "location_plus": 100.98504506267147,
-      "pitching_plus": 101.75676318165084,
-      "expected_run_value_per_100": -0.6581837905675968,
-      "observed_run_value_per_100": -2.046746987951807,
-      "first_game_date": "2026-06-15",
-      "last_game_date": "2026-09-02"
-    },
-    {
-      "rank": 8,
-      "pitcher_id": 548384,
-      "pitcher_name": "Raley, Brooks",
-      "team": "NYM",
-      "pitcher_throws": "L",
-      "pitches": 308,
-      "stuff_plus": 103.45819302325984,
-      "location_plus": 100.635532016879,
-      "pitching_plus": 101.74572060042344,
-      "expected_run_value_per_100": -0.6541931978103129,
-      "observed_run_value_per_100": -0.5977272727272729,
-      "first_game_date": "2026-06-17",
-      "last_game_date": "2026-08-31"
-    },
-    {
-      "rank": 9,
-      "pitcher_id": 669330,
-      "pitcher_name": "Wells, Tyler",
-      "team": "BAL",
-      "pitcher_throws": "R",
-      "pitches": 499,
-      "stuff_plus": 102.96132878843044,
-      "location_plus": 101.3591105038105,
-      "pitching_plus": 101.61404730844612,
-      "expected_run_value_per_100": -0.6066088083933033,
-      "observed_run_value_per_100": -1.7288577154308618,
-      "first_game_date": "2026-06-19",
-      "last_game_date": "2026-09-01"
-    },
-    {
-      "rank": 10,
       "pitcher_id": 670970,
       "pitcher_name": "Morejon, Adrian",
       "team": "SD",
       "pitcher_throws": "L",
       "pitches": 609,
-      "stuff_plus": 112.30350113197376,
+      "stuff_plus": 112.51923116982724,
       "location_plus": 100.14962733197676,
-      "pitching_plus": 101.5759353464666,
-      "expected_run_value_per_100": -0.5928358221403917,
+      "pitching_plus": 101.92859562150502,
+      "expected_run_value_per_100": -0.7155962852042786,
       "observed_run_value_per_100": -1.6226600985221675,
       "first_game_date": "2026-06-13",
       "last_game_date": "2026-09-01"
     },
     {
-      "rank": 11,
-      "pitcher_id": 694819,
-      "pitcher_name": "Misiorowski, Jacob",
-      "team": "MIL",
-      "pitcher_throws": "R",
-      "pitches": 1083,
-      "stuff_plus": 113.71335427562768,
-      "location_plus": 99.28783198408394,
-      "pitching_plus": 101.56360242384442,
-      "expected_run_value_per_100": -0.5883789229173932,
-      "observed_run_value_per_100": -1.0802400738688829,
-      "first_game_date": "2026-06-19",
+      "rank": 6,
+      "pitcher_id": 678606,
+      "pitcher_name": "Ferrer, José A.",
+      "team": "SEA",
+      "pitcher_throws": "L",
+      "pitches": 444,
+      "stuff_plus": 112.43503120196657,
+      "location_plus": 100.29496864798791,
+      "pitching_plus": 101.9208437724212,
+      "expected_run_value_per_100": -0.7127249942550276,
+      "observed_run_value_per_100": 0.702027027027027,
+      "first_game_date": "2026-06-13",
       "last_game_date": "2026-09-02"
     },
     {
-      "rank": 12,
+      "rank": 7,
       "pitcher_id": 672335,
       "pitcher_name": "Pérez, Cionel",
       "team": "NYM",
       "pitcher_throws": "L",
       "pitches": 329,
-      "stuff_plus": 105.4485895996032,
+      "stuff_plus": 106.70305201280443,
       "location_plus": 100.59149403801185,
-      "pitching_plus": 101.54665541843843,
-      "expected_run_value_per_100": -0.5822545761149318,
+      "pitching_plus": 101.8778087893863,
+      "expected_run_value_per_100": -0.6967848029596303,
       "observed_run_value_per_100": 0.0562310030395136,
       "first_game_date": "2026-06-14",
       "last_game_date": "2026-07-29"
     },
     {
+      "rank": 8,
+      "pitcher_id": 656730,
+      "pitcher_name": "Megill, Trevor",
+      "team": "MIL",
+      "pitcher_throws": "R",
+      "pitches": 363,
+      "stuff_plus": 109.30159252613524,
+      "location_plus": 100.37311870391603,
+      "pitching_plus": 101.82450627907852,
+      "expected_run_value_per_100": -0.6770415115508281,
+      "observed_run_value_per_100": -4.318457300275482,
+      "first_game_date": "2026-06-13",
+      "last_game_date": "2026-09-02"
+    },
+    {
+      "rank": 9,
+      "pitcher_id": 642528,
+      "pitcher_name": "Loáisiga, Jonathan",
+      "team": "AZ",
+      "pitcher_throws": "R",
+      "pitches": 415,
+      "stuff_plus": 104.2566572183152,
+      "location_plus": 100.98504506267147,
+      "pitching_plus": 101.79379929567868,
+      "expected_run_value_per_100": -0.6656676209395278,
+      "observed_run_value_per_100": -2.046746987951807,
+      "first_game_date": "2026-06-15",
+      "last_game_date": "2026-09-02"
+    },
+    {
+      "rank": 10,
+      "pitcher_id": 662253,
+      "pitcher_name": "Muñoz, Andrés",
+      "team": "SEA",
+      "pitcher_throws": "R",
+      "pitches": 406,
+      "stuff_plus": 116.58009046812232,
+      "location_plus": 99.77998838488408,
+      "pitching_plus": 101.7485990388515,
+      "expected_run_value_per_100": -0.6489254105419474,
+      "observed_run_value_per_100": -1.055665024630542,
+      "first_game_date": "2026-06-14",
+      "last_game_date": "2026-09-01"
+    },
+    {
+      "rank": 11,
+      "pitcher_id": 669330,
+      "pitcher_name": "Wells, Tyler",
+      "team": "BAL",
+      "pitcher_throws": "R",
+      "pitches": 499,
+      "stuff_plus": 102.43451691992767,
+      "location_plus": 101.3591105038105,
+      "pitching_plus": 101.73211108457808,
+      "expected_run_value_per_100": -0.6428182594138712,
+      "observed_run_value_per_100": -1.7288577154308618,
+      "first_game_date": "2026-06-19",
+      "last_game_date": "2026-09-01"
+    },
+    {
+      "rank": 12,
+      "pitcher_id": 693686,
+      "pitcher_name": "Miles, Spencer",
+      "team": "TOR",
+      "pitcher_throws": "R",
+      "pitches": 655,
+      "stuff_plus": 103.4545151748957,
+      "location_plus": 100.8923581273414,
+      "pitching_plus": 101.67512814991146,
+      "expected_run_value_per_100": -0.6217117359508061,
+      "observed_run_value_per_100": -1.277251908396947,
+      "first_game_date": "2026-06-14",
+      "last_game_date": "2026-09-03"
+    },
+    {
       "rank": 13,
-      "pitcher_id": 669373,
-      "pitcher_name": "Skubal, Tarik",
-      "team": "DET",
+      "pitcher_id": 548384,
+      "pitcher_name": "Raley, Brooks",
+      "team": "NYM",
       "pitcher_throws": "L",
-      "pitches": 1385,
-      "stuff_plus": 105.2160288215936,
-      "location_plus": 100.91665078809822,
-      "pitching_plus": 101.50406350250014,
-      "expected_run_value_per_100": -0.5668626140580191,
-      "observed_run_value_per_100": -0.7228880866425993,
+      "pitches": 308,
+      "stuff_plus": 104.6361414953401,
+      "location_plus": 100.635532016879,
+      "pitching_plus": 101.64130805658256,
+      "expected_run_value_per_100": -0.6091847469926899,
+      "observed_run_value_per_100": -0.5977272727272729,
+      "first_game_date": "2026-06-17",
+      "last_game_date": "2026-08-31"
+    },
+    {
+      "rank": 14,
+      "pitcher_id": 676477,
+      "pitcher_name": "Whitlock, Garrett",
+      "team": "BOS",
+      "pitcher_throws": "R",
+      "pitches": 311,
+      "stuff_plus": 104.74424748300471,
+      "location_plus": 101.10437291164124,
+      "pitching_plus": 101.63424091342976,
+      "expected_run_value_per_100": -0.6065670716545452,
+      "observed_run_value_per_100": -3.157234726688104,
       "first_game_date": "2026-06-13",
       "last_game_date": "2026-09-03"
     },
     {
-      "rank": 14,
-      "pitcher_id": 805299,
-      "pitcher_name": "Garcia, Brandyn",
-      "team": "AZ",
-      "pitcher_throws": "L",
-      "pitches": 389,
-      "stuff_plus": 106.14811533926915,
-      "location_plus": 100.47966170190422,
-      "pitching_plus": 101.45173283449655,
-      "expected_run_value_per_100": -0.5479512399491148,
-      "observed_run_value_per_100": -1.997943444730077,
-      "first_game_date": "2026-06-16",
-      "last_game_date": "2026-09-02"
-    },
-    {
       "rank": 15,
-      "pitcher_id": 641329,
-      "pitcher_name": "Baker, Bryan",
-      "team": "TB",
+      "pitcher_id": 657044,
+      "pitcher_name": "Thompson, Ryan",
+      "team": "AZ",
       "pitcher_throws": "R",
-      "pitches": 414,
-      "stuff_plus": 107.7256125967298,
-      "location_plus": 99.98939540695734,
-      "pitching_plus": 101.31486158213596,
-      "expected_run_value_per_100": -0.4984883999569097,
-      "observed_run_value_per_100": -1.5270531400966183,
-      "first_game_date": "2026-06-14",
-      "last_game_date": "2026-09-02"
+      "pitches": 307,
+      "stuff_plus": 103.8625997682022,
+      "location_plus": 100.3200515218602,
+      "pitching_plus": 101.57313224676416,
+      "expected_run_value_per_100": -0.5839323738398292,
+      "observed_run_value_per_100": 2.9211726384364822,
+      "first_game_date": "2026-06-16",
+      "last_game_date": "2026-08-04"
     }
   ]
 }
