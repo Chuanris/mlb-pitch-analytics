@@ -832,3 +832,243 @@ SELECT
 FROM gold.pitch_model_features AS features
 JOIN silver.fact_pitch AS fact USING (pitch_id)
 WHERE fact.delta_run_exp IS NOT NULL;
+
+-- Pitch-level hitter Process+ training mart (Decision+ / Contact+ / Power+).
+-- Grain is 1 row per pitch from silver.fact_pitch joined with game context and
+-- strictly pregame-frozen batter rolling history (computed exclusively from games
+-- prior to (batter_id, game_pk) so current-game swings, chases, and batted balls
+-- can never leak into pregame features).
+CREATE OR REPLACE TABLE gold.training_hitter_process AS
+WITH base AS (
+    SELECT
+        pitch.pitch_id,
+        pitch.game_pk,
+        pitch.game_date,
+        pitch.season,
+        pitch.at_bat_number,
+        pitch.pitch_number,
+        pitch.pitcher_id,
+        pitch.batter_id,
+        pitch.pitcher_team,
+        pitch.batter_team,
+        context.game_datetime_utc,
+        COALESCE(context.game_datetime_utc, CAST(pitch.game_date AS TIMESTAMPTZ)) AS effective_game_ts,
+        context.temperature_f,
+        context.wind_speed_mph,
+        context.elevation_ft,
+        context.roof_type,
+        pitch.pitch_type,
+        pitch.pitch_family,
+        pitch.release_speed,
+        pitch.horizontal_movement,
+        pitch.vertical_movement,
+        pitch.pfx_x_arm_side,
+        pitch.release_extension,
+        pitch.arm_angle,
+        pitch.plate_x,
+        pitch.plate_z,
+        pitch.plate_x_batter_rel,
+        pitch.normalized_plate_z,
+        pitch.dist_from_zone_edge,
+        pitch.balls,
+        pitch.strikes,
+        pitch.count_state,
+        pitch.batter_stand,
+        pitch.pitcher_throws,
+        pitch.same_hand_flag,
+        pitch.batter_age,
+        pitch.times_through_order,
+        pitch.in_zone_flag,
+        pitch.plate_appearance_event,
+        pitch.swing_flag,
+        pitch.whiff_flag,
+        pitch.chase_flag,
+        pitch.batted_ball_flag,
+        pitch.hard_hit_flag,
+        pitch.bat_speed,
+        pitch.swing_length,
+        pitch.attack_angle,
+        pitch.attack_direction,
+        pitch.swing_path_tilt,
+        pitch.fast_swing_flag,
+        pitch.spray_angle_deg,
+        pitch.spray_angle_batter_rel,
+        pitch.pull_air_flag,
+        pitch.squared_up_flag,
+        pitch.blast_flag,
+        pitch.launch_speed,
+        pitch.launch_angle,
+        pitch.estimated_woba,
+        pitch.woba_value,
+        pitch.woba_denom,
+        pitch.home_run_flag,
+        pitch.delta_run_exp
+    FROM silver.fact_pitch AS pitch
+    LEFT JOIN silver.fact_game_context AS context USING (game_pk)
+),
+batter_games AS (
+    SELECT
+        batter_id,
+        game_pk,
+        MIN(effective_game_ts) AS effective_game_ts
+    FROM base
+    GROUP BY batter_id, game_pk
+),
+swing_events AS (
+    SELECT
+        batter_id,
+        game_pk,
+        effective_game_ts,
+        at_bat_number,
+        pitch_number,
+        pitch_id,
+        bat_speed,
+        swing_length,
+        attack_angle,
+        fast_swing_flag,
+        1 - whiff_flag AS contact_flag,
+        ROW_NUMBER() OVER (
+            PARTITION BY batter_id, game_pk
+            ORDER BY at_bat_number DESC, pitch_number DESC, pitch_id DESC
+        ) AS rev_game_event_number
+    FROM base
+    WHERE swing_flag = 1
+),
+swing_end_of_game AS (
+    SELECT
+        batter_id,
+        game_pk,
+        COUNT(*) OVER prior_100_swings AS eog_swings_100,
+        AVG(bat_speed) OVER prior_100_swings AS eog_bat_speed_100,
+        AVG(swing_length) OVER prior_100_swings AS eog_swing_length_100,
+        AVG(attack_angle) OVER prior_100_swings AS eog_attack_angle_100,
+        AVG(fast_swing_flag) OVER prior_100_swings AS eog_fast_swing_rate_100,
+        AVG(contact_flag) OVER prior_100_swings AS eog_contact_rate_100
+    FROM swing_events
+    WINDOW prior_100_swings AS (
+        PARTITION BY batter_id
+        ORDER BY effective_game_ts, game_pk, at_bat_number, pitch_number, pitch_id
+        ROWS BETWEEN 99 PRECEDING AND CURRENT ROW
+    )
+    QUALIFY rev_game_event_number = 1
+),
+ooz_events AS (
+    SELECT
+        batter_id,
+        game_pk,
+        effective_game_ts,
+        at_bat_number,
+        pitch_number,
+        pitch_id,
+        chase_flag,
+        ROW_NUMBER() OVER (
+            PARTITION BY batter_id, game_pk
+            ORDER BY at_bat_number DESC, pitch_number DESC, pitch_id DESC
+        ) AS rev_game_event_number
+    FROM base
+    WHERE in_zone_flag = 0
+),
+ooz_end_of_game AS (
+    SELECT
+        batter_id,
+        game_pk,
+        AVG(chase_flag) OVER (
+            PARTITION BY batter_id
+            ORDER BY effective_game_ts, game_pk, at_bat_number, pitch_number, pitch_id
+            ROWS BETWEEN 99 PRECEDING AND CURRENT ROW
+        ) AS eog_chase_rate_100
+    FROM ooz_events
+    QUALIFY rev_game_event_number = 1
+),
+bbe_events AS (
+    SELECT
+        batter_id,
+        game_pk,
+        effective_game_ts,
+        at_bat_number,
+        pitch_number,
+        pitch_id,
+        pull_air_flag,
+        squared_up_flag,
+        estimated_woba,
+        ROW_NUMBER() OVER (
+            PARTITION BY batter_id, game_pk
+            ORDER BY at_bat_number DESC, pitch_number DESC, pitch_id DESC
+        ) AS rev_game_event_number
+    FROM base
+    WHERE batted_ball_flag = 1
+),
+bbe_end_of_game AS (
+    SELECT
+        batter_id,
+        game_pk,
+        COUNT(*) OVER prior_100_bbe AS eog_bbe_100,
+        AVG(pull_air_flag) OVER prior_100_bbe AS eog_pull_air_rate_100,
+        AVG(squared_up_flag) OVER prior_100_bbe AS eog_squared_up_rate_100,
+        AVG(estimated_woba) OVER prior_100_bbe AS eog_xwoba_100
+    FROM bbe_events
+    WINDOW prior_100_bbe AS (
+        PARTITION BY batter_id
+        ORDER BY effective_game_ts, game_pk, at_bat_number, pitch_number, pitch_id
+        ROWS BETWEEN 99 PRECEDING AND CURRENT ROW
+    )
+    QUALIFY rev_game_event_number = 1
+),
+batter_game_links AS (
+    SELECT
+        bg.batter_id,
+        bg.game_pk,
+        LAST_VALUE(sw.game_pk IGNORE NULLS) OVER prior_games AS prev_swing_game_pk,
+        LAST_VALUE(ooz.game_pk IGNORE NULLS) OVER prior_games AS prev_ooz_game_pk,
+        LAST_VALUE(bbe.game_pk IGNORE NULLS) OVER prior_games AS prev_bbe_game_pk
+    FROM batter_games AS bg
+    LEFT JOIN swing_end_of_game AS sw USING (batter_id, game_pk)
+    LEFT JOIN ooz_end_of_game AS ooz USING (batter_id, game_pk)
+    LEFT JOIN bbe_end_of_game AS bbe USING (batter_id, game_pk)
+    WINDOW prior_games AS (
+        PARTITION BY bg.batter_id
+        ORDER BY bg.effective_game_ts, bg.game_pk
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    )
+),
+batter_pregame_history AS (
+    SELECT
+        links.batter_id,
+        links.game_pk,
+        COALESCE(prev_sw.eog_swings_100, 0) AS batter_swings_prior_100,
+        prev_sw.eog_bat_speed_100 AS batter_bat_speed_prior_100,
+        prev_sw.eog_swing_length_100 AS batter_swing_length_prior_100,
+        prev_sw.eog_attack_angle_100 AS batter_attack_angle_prior_100,
+        prev_sw.eog_fast_swing_rate_100 AS batter_fast_swing_rate_prior_100,
+        prev_sw.eog_contact_rate_100 AS batter_contact_rate_prior_100,
+        prev_ooz.eog_chase_rate_100 AS batter_chase_rate_prior_100,
+        COALESCE(prev_bbe.eog_bbe_100, 0) AS batter_bbe_prior_100,
+        prev_bbe.eog_pull_air_rate_100 AS batter_pull_air_rate_prior_100,
+        prev_bbe.eog_squared_up_rate_100 AS batter_squared_up_rate_prior_100,
+        prev_bbe.eog_xwoba_100 AS batter_xwoba_prior_100
+    FROM batter_game_links AS links
+    LEFT JOIN swing_end_of_game AS prev_sw
+        ON prev_sw.batter_id = links.batter_id
+       AND prev_sw.game_pk = links.prev_swing_game_pk
+    LEFT JOIN ooz_end_of_game AS prev_ooz
+        ON prev_ooz.batter_id = links.batter_id
+       AND prev_ooz.game_pk = links.prev_ooz_game_pk
+    LEFT JOIN bbe_end_of_game AS prev_bbe
+        ON prev_bbe.batter_id = links.batter_id
+       AND prev_bbe.game_pk = links.prev_bbe_game_pk
+)
+SELECT
+    base.* EXCLUDE (effective_game_ts),
+    hist.batter_swings_prior_100,
+    hist.batter_bat_speed_prior_100,
+    hist.batter_swing_length_prior_100,
+    hist.batter_attack_angle_prior_100,
+    hist.batter_fast_swing_rate_prior_100,
+    hist.batter_contact_rate_prior_100,
+    hist.batter_chase_rate_prior_100,
+    hist.batter_bbe_prior_100,
+    hist.batter_pull_air_rate_prior_100,
+    hist.batter_squared_up_rate_prior_100,
+    hist.batter_xwoba_prior_100
+FROM base
+JOIN batter_pregame_history AS hist USING (batter_id, game_pk);

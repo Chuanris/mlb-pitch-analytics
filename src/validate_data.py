@@ -541,6 +541,185 @@ CHECKS = [
         """,
         True,
     ),
+    (
+        "pitcher_training_tables_exclude_hitter_tracking_columns",
+        """
+        SELECT COUNT(*) = 0
+        FROM information_schema.columns
+        WHERE table_schema = 'gold'
+          AND table_name IN (
+              'pitch_model_features',
+              'training_pitch_whiff',
+              'training_pitch_hard_hit',
+              'training_pitch_run_value'
+          )
+          AND column_name IN (
+              'bat_speed', 'swing_length', 'attack_angle', 'attack_direction',
+              'swing_path_tilt', 'hc_x', 'hc_y', 'woba_value', 'woba_denom',
+              'spray_angle_deg', 'spray_angle_batter_rel', 'pull_air_flag',
+              'fast_swing_flag', 'squared_up_flag', 'blast_flag', 'home_run_flag'
+          )
+        """,
+        True,
+    ),
+    (
+        "hitter_spray_mirroring_valid",
+        """
+        SELECT COUNT(*) = 0
+        FROM silver.fact_pitch
+        WHERE (
+            batter_stand = 'R'
+            AND spray_angle_deg IS NOT NULL
+            AND (spray_angle_batter_rel IS NULL OR ABS(spray_angle_batter_rel + spray_angle_deg) > 1e-9)
+        )
+           OR (
+            batter_stand = 'L'
+            AND spray_angle_deg IS NOT NULL
+            AND (spray_angle_batter_rel IS NULL OR ABS(spray_angle_batter_rel - spray_angle_deg) > 1e-9)
+        )
+           OR (spray_angle_deg IS NULL AND spray_angle_batter_rel IS NOT NULL)
+           OR (
+            NOT COALESCE(batter_stand IN ('L', 'R'), FALSE)
+            AND spray_angle_batter_rel IS NOT NULL
+        )
+           OR (
+            batted_ball_flag = 1 AND hc_x IS NOT NULL AND hc_y IS NOT NULL
+            AND launch_angle IS NOT NULL AND batter_stand IN ('L', 'R')
+            AND (
+                pull_air_flag IS NULL
+                OR pull_air_flag <> CASE
+                    WHEN spray_angle_batter_rel >= 15.0 AND launch_angle BETWEEN 10.0 AND 50.0 THEN 1
+                    ELSE 0
+                END
+            )
+        )
+           OR (
+            NOT COALESCE(
+                batted_ball_flag = 1 AND hc_x IS NOT NULL AND hc_y IS NOT NULL
+                AND launch_angle IS NOT NULL AND batter_stand IN ('L', 'R'),
+                FALSE
+            )
+            AND pull_air_flag IS NOT NULL
+        )
+           OR (bat_speed IS NULL AND fast_swing_flag IS NOT NULL)
+           OR (
+            bat_speed IS NOT NULL
+            AND (fast_swing_flag IS NULL OR fast_swing_flag <> CASE WHEN bat_speed >= 75.0 THEN 1 ELSE 0 END)
+        )
+           OR (
+            batted_ball_flag = 1 AND launch_speed IS NOT NULL AND bat_speed IS NOT NULL
+            AND release_speed IS NOT NULL AND (1.23 * bat_speed + 0.2116 * release_speed) > 0
+            AND (
+                squared_up_flag IS NULL
+                OR squared_up_flag <> CASE
+                    WHEN launch_speed >= 0.80 * (1.23 * bat_speed + 0.2116 * release_speed) THEN 1
+                    ELSE 0
+                END
+            )
+        )
+           OR (
+            NOT COALESCE(
+                batted_ball_flag = 1 AND launch_speed IS NOT NULL AND bat_speed IS NOT NULL
+                AND release_speed IS NOT NULL AND (1.23 * bat_speed + 0.2116 * release_speed) > 0,
+                FALSE
+            )
+            AND squared_up_flag IS NOT NULL
+        )
+           OR ((squared_up_flag IS NULL OR fast_swing_flag IS NULL) AND blast_flag IS NOT NULL)
+           OR (
+            squared_up_flag IS NOT NULL AND fast_swing_flag IS NOT NULL
+            AND (blast_flag IS NULL OR blast_flag <> CASE WHEN squared_up_flag = 1 AND fast_swing_flag = 1 THEN 1 ELSE 0 END)
+        )
+           OR (
+            batted_ball_flag = 1
+            AND (home_run_flag IS NULL OR home_run_flag <> CASE WHEN plate_appearance_event = 'home_run' THEN 1 ELSE 0 END)
+        )
+           OR (batted_ball_flag <> 1 AND home_run_flag IS NOT NULL)
+        """,
+        True,
+    ),
+    (
+        "hitter_pregame_rolling_constant_within_game_and_null_on_first_game",
+        """
+        WITH changed_within_game AS (
+            SELECT batter_id, game_pk
+            FROM gold.training_hitter_process
+            GROUP BY batter_id, game_pk
+            HAVING
+                COUNT(DISTINCT batter_swings_prior_100) > 1
+                OR (COUNT(batter_swings_prior_100) > 0 AND COUNT(batter_swings_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_bat_speed_prior_100) > 1
+                OR (COUNT(batter_bat_speed_prior_100) > 0 AND COUNT(batter_bat_speed_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_swing_length_prior_100) > 1
+                OR (COUNT(batter_swing_length_prior_100) > 0 AND COUNT(batter_swing_length_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_attack_angle_prior_100) > 1
+                OR (COUNT(batter_attack_angle_prior_100) > 0 AND COUNT(batter_attack_angle_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_fast_swing_rate_prior_100) > 1
+                OR (COUNT(batter_fast_swing_rate_prior_100) > 0 AND COUNT(batter_fast_swing_rate_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_contact_rate_prior_100) > 1
+                OR (COUNT(batter_contact_rate_prior_100) > 0 AND COUNT(batter_contact_rate_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_chase_rate_prior_100) > 1
+                OR (COUNT(batter_chase_rate_prior_100) > 0 AND COUNT(batter_chase_rate_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_bbe_prior_100) > 1
+                OR (COUNT(batter_bbe_prior_100) > 0 AND COUNT(batter_bbe_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_pull_air_rate_prior_100) > 1
+                OR (COUNT(batter_pull_air_rate_prior_100) > 0 AND COUNT(batter_pull_air_rate_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_squared_up_rate_prior_100) > 1
+                OR (COUNT(batter_squared_up_rate_prior_100) > 0 AND COUNT(batter_squared_up_rate_prior_100) < COUNT(*))
+                OR COUNT(DISTINCT batter_xwoba_prior_100) > 1
+                OR (COUNT(batter_xwoba_prior_100) > 0 AND COUNT(batter_xwoba_prior_100) < COUNT(*))
+        ),
+        batter_first AS (
+            SELECT
+                batter_id,
+                game_pk AS first_game_pk
+            FROM (
+                SELECT DISTINCT
+                    batter_id,
+                    game_pk,
+                    COALESCE(game_datetime_utc, CAST(game_date AS TIMESTAMPTZ)) AS effective_game_ts
+                FROM gold.training_hitter_process
+            )
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY batter_id
+                ORDER BY effective_game_ts, game_pk
+            ) = 1
+        ),
+        first_game_violations AS (
+            SELECT training.pitch_id
+            FROM gold.training_hitter_process AS training
+            JOIN batter_first USING (batter_id)
+            WHERE training.game_pk = batter_first.first_game_pk
+              AND (
+                  training.batter_swings_prior_100 IS NULL
+                  OR training.batter_swings_prior_100 <> 0
+                  OR training.batter_bbe_prior_100 IS NULL
+                  OR training.batter_bbe_prior_100 <> 0
+                  OR training.batter_bat_speed_prior_100 IS NOT NULL
+                  OR training.batter_swing_length_prior_100 IS NOT NULL
+                  OR training.batter_attack_angle_prior_100 IS NOT NULL
+                  OR training.batter_fast_swing_rate_prior_100 IS NOT NULL
+                  OR training.batter_contact_rate_prior_100 IS NOT NULL
+                  OR training.batter_chase_rate_prior_100 IS NOT NULL
+                  OR training.batter_pull_air_rate_prior_100 IS NOT NULL
+                  OR training.batter_squared_up_rate_prior_100 IS NOT NULL
+                  OR training.batter_xwoba_prior_100 IS NOT NULL
+              )
+        ),
+        bounds_violations AS (
+            SELECT pitch_id
+            FROM gold.training_hitter_process
+            WHERE batter_swings_prior_100 NOT BETWEEN 0 AND 100
+               OR batter_bbe_prior_100 NOT BETWEEN 0 AND 100
+        )
+        SELECT
+            (SELECT COUNT(*) FROM changed_within_game)
+            + (SELECT COUNT(*) FROM first_game_violations)
+            + (SELECT COUNT(*) FROM bounds_violations)
+            = 0
+        """,
+        True,
+    ),
 ]
 
 

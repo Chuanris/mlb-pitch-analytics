@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+import io
+import json
+import math
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import duckdb
+import pandas as pd
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -428,6 +435,15 @@ class PhysicsAndRunValueFeatureTests(unittest.TestCase):
                 launch_angle DOUBLE,
                 estimated_woba_using_speedangle DOUBLE,
                 delta_run_exp DOUBLE,
+                bat_speed DOUBLE,
+                swing_length DOUBLE,
+                attack_angle DOUBLE,
+                attack_direction DOUBLE,
+                swing_path_tilt DOUBLE,
+                hc_x DOUBLE,
+                hc_y DOUBLE,
+                woba_value DOUBLE,
+                woba_denom DOUBLE,
                 game_type VARCHAR,
                 source_start_date VARCHAR,
                 source_end_date VARCHAR,
@@ -482,6 +498,15 @@ class PhysicsAndRunValueFeatureTests(unittest.TestCase):
             "launch_angle": None,
             "estimated_woba_using_speedangle": None,
             "delta_run_exp": -0.05,
+            "bat_speed": None,
+            "swing_length": None,
+            "attack_angle": None,
+            "attack_direction": None,
+            "swing_path_tilt": None,
+            "hc_x": None,
+            "hc_y": None,
+            "woba_value": None,
+            "woba_denom": None,
             "game_type": "R",
             "source_start_date": "2025-04-01",
             "source_end_date": "2025-04-07",
@@ -498,7 +523,9 @@ class PhysicsAndRunValueFeatureTests(unittest.TestCase):
             "on_3b", "bat_score", "fld_score", "n_thruorder_pitcher",
             "pitcher_days_since_prev_game", "batter_days_since_prev_game", "age_pit",
             "age_bat", "launch_speed", "launch_angle", "estimated_woba_using_speedangle",
-            "delta_run_exp", "game_type", "source_start_date", "source_end_date",
+            "delta_run_exp", "bat_speed", "swing_length", "attack_angle",
+            "attack_direction", "swing_path_tilt", "hc_x", "hc_y", "woba_value",
+            "woba_denom", "game_type", "source_start_date", "source_end_date",
             "loaded_at_utc",
         ]
         placeholders = ", ".join(["?"] * len(columns))
@@ -840,6 +867,440 @@ class PhysicsAndRunValueFeatureTests(unittest.TestCase):
         )
         constancy_query, _ = check_map["pregame_fastball_baseline_is_constant_within_game"]
         self.assertFalse(con.execute(constancy_query).fetchone()[0])
+
+    def test_hitter_physics_columns_and_pregame_rolling_invariants(self):
+        from src.validate_data import CHECKS
+
+        self.assertEqual(len(CHECKS), 42)
+        check_map = {name: (query, expected) for name, query, expected in CHECKS}
+        required_hitter_checks = {
+            "pitcher_training_tables_exclude_hitter_tracking_columns",
+            "hitter_spray_mirroring_valid",
+            "hitter_pregame_rolling_constant_within_game_and_null_on_first_game",
+        }
+        self.assertTrue(required_hitter_checks.issubset(check_map.keys()))
+
+        games = [
+            {"game_pk": 5001, "game_date": "2025-04-01", "game_datetime_utc": "2025-04-01T23:00:00Z"},
+            {"game_pk": 5002, "game_date": "2025-04-02", "game_datetime_utc": "2025-04-02T23:00:00Z"},
+            {"game_pk": 5003, "game_date": "2025-04-03", "game_datetime_utc": "2025-04-03T23:00:00Z"},
+        ]
+        pitches = [
+            # Game 1, RHB 701: fast whiff in-zone
+            {
+                "game_pk": 5001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 801, "batter": 701, "stand": "R", "p_throws": "R", "pitch_type": "FF",
+                "description": "swinging_strike", "zone": 5, "release_speed": 95.0,
+                "bat_speed": 76.0, "swing_length": 7.2, "attack_angle": 12.0,
+                "attack_direction": 2.0, "swing_path_tilt": 31.0,
+                "delta_run_exp": -0.06,
+            },
+            # Game 1, RHB 701: out-of-zone take (no chase)
+            {
+                "game_pk": 5001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 801, "batter": 701, "stand": "R", "p_throws": "R", "pitch_type": "SL",
+                "description": "ball", "zone": 12, "release_speed": 85.0,
+                "delta_run_exp": 0.04,
+            },
+            # Game 1, RHB 701: out-of-zone chase, pulled air blast home run
+            {
+                "game_pk": 5001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 3,
+                "pitcher": 801, "batter": 701, "stand": "R", "p_throws": "R", "pitch_type": "FF",
+                "description": "hit_into_play", "events": "home_run", "zone": 14, "release_speed": 95.0,
+                "launch_speed": 108.0, "launch_angle": 26.0, "estimated_woba_using_speedangle": 0.95,
+                "bat_speed": 78.0, "swing_length": 7.4, "attack_angle": 14.0,
+                "attack_direction": 5.0, "swing_path_tilt": 33.0,
+                "hc_x": 65.42, "hc_y": 98.27, "woba_value": 2.0, "woba_denom": 1.0,
+                "delta_run_exp": 1.40,
+            },
+            # Game 1, LHB 702: pulled air single, slow swing, NOT squared up
+            {
+                "game_pk": 5001, "game_date": "2025-04-01", "at_bat_number": 2, "pitch_number": 1,
+                "pitcher": 801, "batter": 702, "stand": "L", "p_throws": "R", "pitch_type": "FF",
+                "description": "hit_into_play", "events": "single", "zone": 5, "release_speed": 95.0,
+                "launch_speed": 80.0, "launch_angle": 25.0, "estimated_woba_using_speedangle": 0.40,
+                "bat_speed": 70.0, "swing_length": 6.8, "attack_angle": 8.0,
+                "attack_direction": -3.0, "swing_path_tilt": 28.0,
+                "hc_x": 185.42, "hc_y": 98.27, "woba_value": 0.9, "woba_denom": 1.0,
+                "delta_run_exp": 0.45,
+            },
+            # Game 1, LHB 702: opposite-field air out, slow swing, squared up (not blast)
+            {
+                "game_pk": 5001, "game_date": "2025-04-01", "at_bat_number": 3, "pitch_number": 1,
+                "pitcher": 801, "batter": 702, "stand": "L", "p_throws": "R", "pitch_type": "FF",
+                "description": "hit_into_play", "events": "field_out", "zone": 5, "release_speed": 95.0,
+                "launch_speed": 95.0, "launch_angle": 22.0, "estimated_woba_using_speedangle": 0.20,
+                "bat_speed": 71.0, "swing_length": 6.9, "attack_angle": 10.0,
+                "attack_direction": -1.0, "swing_path_tilt": 29.0,
+                "hc_x": 65.42, "hc_y": 98.27, "woba_value": 0.0, "woba_denom": 1.0,
+                "delta_run_exp": -0.25,
+            },
+            # Game 2, RHB 701: 0 swings and 0 BBE (1 OOZ take + 1 in-zone take) -> must still carry Game 1 history
+            {
+                "game_pk": 5002, "game_date": "2025-04-02", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 801, "batter": 701, "stand": "R", "p_throws": "R", "pitch_type": "SL",
+                "description": "ball", "zone": 11, "release_speed": 84.0,
+                "delta_run_exp": 0.04,
+            },
+            {
+                "game_pk": 5002, "game_date": "2025-04-02", "at_bat_number": 1, "pitch_number": 2,
+                "pitcher": 801, "batter": 701, "stand": "R", "p_throws": "R", "pitch_type": "FF",
+                "description": "called_strike", "zone": 5, "release_speed": 95.0,
+                "delta_run_exp": -0.04,
+            },
+            # Game 2, LHB 702: OOZ chase whiff + pulled air double (both pitches frozen at Game 1 pregame stats)
+            {
+                "game_pk": 5002, "game_date": "2025-04-02", "at_bat_number": 2, "pitch_number": 1,
+                "pitcher": 801, "batter": 702, "stand": "L", "p_throws": "R", "pitch_type": "SL",
+                "description": "swinging_strike", "zone": 11, "release_speed": 85.0,
+                "bat_speed": 76.0, "swing_length": 7.1, "attack_angle": 11.0,
+                "delta_run_exp": -0.06,
+            },
+            {
+                "game_pk": 5002, "game_date": "2025-04-02", "at_bat_number": 2, "pitch_number": 2,
+                "pitcher": 801, "batter": 702, "stand": "L", "p_throws": "R", "pitch_type": "FF",
+                "description": "hit_into_play", "events": "double", "zone": 5, "release_speed": 96.0,
+                "launch_speed": 102.0, "launch_angle": 18.0, "estimated_woba_using_speedangle": 0.70,
+                "bat_speed": 76.0, "swing_length": 7.0, "attack_angle": 12.0,
+                "hc_x": 185.42, "hc_y": 98.27, "woba_value": 1.25, "woba_denom": 1.0,
+                "delta_run_exp": 0.75,
+            },
+            # Game 3, RHB 701 & LHB 702: verifies accumulated multi-game rolling history
+            {
+                "game_pk": 5003, "game_date": "2025-04-03", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 801, "batter": 701, "stand": "R", "p_throws": "R", "pitch_type": "FF",
+                "description": "foul", "zone": 5, "release_speed": 94.0,
+                "bat_speed": 72.0, "swing_length": 7.0, "attack_angle": 9.0,
+                "delta_run_exp": -0.03,
+            },
+            {
+                "game_pk": 5003, "game_date": "2025-04-03", "at_bat_number": 2, "pitch_number": 1,
+                "pitcher": 801, "batter": 702, "stand": "L", "p_throws": "R", "pitch_type": "SL",
+                "description": "ball", "zone": 11, "release_speed": 84.0,
+                "delta_run_exp": 0.04,
+            },
+        ]
+        con = self._build_fixture(pitches, games)
+        self.addCleanup(con.close)
+
+        expected_spray_abs = math.degrees(math.atan2(60.0, 100.0))
+        silver_rows = {
+            row[0]: row[1:]
+            for row in con.execute(
+                """
+                SELECT
+                    pitch_id, spray_angle_deg, spray_angle_batter_rel, pull_air_flag,
+                    fast_swing_flag, squared_up_flag, blast_flag, home_run_flag,
+                    woba_value, woba_denom
+                FROM silver.fact_pitch
+                """
+            ).fetchall()
+        }
+        # RHB whiff (no BBE): fast_swing_flag=1, spray/BBE flags NULL
+        self.assertEqual(silver_rows["5001-1-1"], (None, None, None, 1, None, None, None, None, None))
+        # RHB pulled air blast HR: spray_angle_deg negative, batter_rel positive
+        rhb_hr = silver_rows["5001-1-3"]
+        self.assertAlmostEqual(rhb_hr[0], -expected_spray_abs, places=6)
+        self.assertAlmostEqual(rhb_hr[1], expected_spray_abs, places=6)
+        self.assertEqual(rhb_hr[2:7], (1, 1, 1, 1, 1))
+        self.assertAlmostEqual(rhb_hr[7], 2.0, places=6)
+        self.assertAlmostEqual(rhb_hr[8], 1.0, places=6)
+
+        # LHB pulled air single: spray_angle_deg positive, batter_rel positive, slow & not squared up
+        lhb_pull = silver_rows["5001-2-1"]
+        self.assertAlmostEqual(lhb_pull[0], expected_spray_abs, places=6)
+        self.assertAlmostEqual(lhb_pull[1], expected_spray_abs, places=6)
+        self.assertEqual(lhb_pull[2:7], (1, 0, 0, 0, 0))
+
+        # LHB opposite-field air out: batter_rel negative -> pull_air=0, squared_up=1, fast_swing=0 -> blast=0
+        lhb_oppo = silver_rows["5001-3-1"]
+        self.assertAlmostEqual(lhb_oppo[0], -expected_spray_abs, places=6)
+        self.assertAlmostEqual(lhb_oppo[1], -expected_spray_abs, places=6)
+        self.assertEqual(lhb_oppo[2:7], (0, 0, 1, 0, 0))
+
+        # Gold table row count matches silver.fact_pitch 1:1
+        gold_count, silver_count = con.execute(
+            "SELECT (SELECT COUNT(*) FROM gold.training_hitter_process), (SELECT COUNT(*) FROM silver.fact_pitch)"
+        ).fetchone()
+        self.assertEqual(gold_count, silver_count)
+
+        # Verify pregame rolling values
+        rolling = {
+            row[0]: row[1:]
+            for row in con.execute(
+                """
+                SELECT
+                    pitch_id,
+                    batter_swings_prior_100, batter_bat_speed_prior_100,
+                    batter_swing_length_prior_100, batter_attack_angle_prior_100,
+                    batter_fast_swing_rate_prior_100, batter_contact_rate_prior_100,
+                    batter_chase_rate_prior_100, batter_bbe_prior_100,
+                    batter_pull_air_rate_prior_100, batter_squared_up_rate_prior_100,
+                    batter_xwoba_prior_100
+                FROM gold.training_hitter_process
+                """
+            ).fetchall()
+        }
+        # First game for both batters: 0 counts and NULL rates/averages across every pitch in Game 1
+        for first_game_pid in ("5001-1-1", "5001-1-2", "5001-1-3", "5001-2-1", "5001-3-1"):
+            r = rolling[first_game_pid]
+            self.assertEqual(r[0], 0, first_game_pid)
+            self.assertEqual(r[7], 0, first_game_pid)
+            for idx in (1, 2, 3, 4, 5, 6, 8, 9, 10):
+                self.assertIsNone(r[idx], f"{first_game_pid} col {idx} should be NULL on first game")
+
+        # Game 2, RHB 701 (0 swings in Game 2): BOTH pitches carry identical Game 1 stats
+        self.assertEqual(rolling["5002-1-1"], rolling["5002-1-2"])
+        r701_g2 = rolling["5002-1-1"]
+        self.assertEqual(r701_g2[0], 2)  # 2 prior swings
+        self.assertAlmostEqual(r701_g2[1], 77.0, places=6)  # avg(76, 78)
+        self.assertAlmostEqual(r701_g2[2], 7.3, places=6)   # avg(7.2, 7.4)
+        self.assertAlmostEqual(r701_g2[3], 13.0, places=6)  # avg(12, 14)
+        self.assertAlmostEqual(r701_g2[4], 1.0, places=6)   # 2/2 fast swings
+        self.assertAlmostEqual(r701_g2[5], 0.5, places=6)   # 1/2 contact
+        self.assertAlmostEqual(r701_g2[6], 0.5, places=6)   # 1 chase / 2 OOZ
+        self.assertEqual(r701_g2[7], 1)  # 1 prior BBE
+        self.assertAlmostEqual(r701_g2[8], 1.0, places=6)   # pull_air 1/1
+        self.assertAlmostEqual(r701_g2[9], 1.0, places=6)   # squared_up 1/1
+        self.assertAlmostEqual(r701_g2[10], 0.95, places=6) # xwoba 0.95
+
+        # Game 3, RHB 701: swings/BBE unchanged from Game 1, but OOZ chase updated for Game 2's OOZ take (1/3)
+        r701_g3 = rolling["5003-1-1"]
+        self.assertEqual(r701_g3[0], 2)
+        self.assertAlmostEqual(r701_g3[6], 1.0 / 3.0, places=6)
+        self.assertEqual(r701_g3[7], 1)
+
+        # Game 2, LHB 702: BOTH pitches frozen at Game 1 pregame stats (2 swings, 0 OOZ -> NULL chase, 2 BBE)
+        self.assertEqual(rolling["5002-2-1"], rolling["5002-2-2"])
+        r702_g2 = rolling["5002-2-1"]
+        self.assertEqual(r702_g2[0], 2)
+        self.assertAlmostEqual(r702_g2[1], 70.5, places=6)
+        self.assertAlmostEqual(r702_g2[4], 0.0, places=6)
+        self.assertAlmostEqual(r702_g2[5], 1.0, places=6)
+        self.assertIsNone(r702_g2[6])  # 0 prior OOZ pitches
+        self.assertEqual(r702_g2[7], 2)
+        self.assertAlmostEqual(r702_g2[8], 0.5, places=6)
+        self.assertAlmostEqual(r702_g2[9], 0.5, places=6)
+        self.assertAlmostEqual(r702_g2[10], 0.30, places=6)
+
+        # Game 3, LHB 702: reflects Game 1 + Game 2 (4 swings, 1/1 OOZ chase, 3 BBE)
+        r702_g3 = rolling["5003-2-1"]
+        self.assertEqual(r702_g3[0], 4)
+        self.assertAlmostEqual(r702_g3[5], 0.75, places=6)
+        self.assertAlmostEqual(r702_g3[6], 1.0, places=6)
+        self.assertEqual(r702_g3[7], 3)
+
+        # All 42 validate_data.CHECKS pass
+        for name, query, expected in CHECKS:
+            observed = con.execute(query).fetchone()[0]
+            self.assertEqual(observed, expected, f"SQL quality check failed: {name}")
+
+        # Negative tests: violating rolling constancy or spray mirroring must fail the new checks
+        con.execute(
+            "UPDATE gold.training_hitter_process SET batter_bat_speed_prior_100 = 80.0 WHERE pitch_id = '5002-2-2'"
+        )
+        self.assertFalse(
+            con.execute(check_map["hitter_pregame_rolling_constant_within_game_and_null_on_first_game"][0]).fetchone()[0]
+        )
+        con.execute(
+            "UPDATE silver.fact_pitch SET spray_angle_batter_rel = -spray_angle_batter_rel WHERE pitch_id = '5001-1-3'"
+        )
+        self.assertFalse(
+            con.execute(check_map["hitter_spray_mirroring_valid"][0]).fetchone()[0]
+        )
+
+    def test_minimal_parquet_without_bat_tracking_columns_builds_cleanly(self):
+        from src import build_database
+        from src.validate_data import CHECKS
+
+        self.assertEqual(len(CHECKS), 42)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_dir = root / "raw"
+            context_dir = root / "context"
+            raw_dir.mkdir()
+            context_dir.mkdir()
+            venue_path = root / "mlb_venues.parquet"
+            db_path = root / "minimal.duckdb"
+            config_path = root / "config.json"
+
+            # Minimal Statcast Parquet strictly WITHOUT bat_speed, swing_length, attack_angle,
+            # attack_direction, swing_path_tilt, hc_x, hc_y, woba_value, woba_denom.
+            statcast_df = pd.DataFrame(
+                [
+                    {
+                        "game_pk": 6001, "game_date": "2025-04-01", "game_year": 2025,
+                        "at_bat_number": 1, "pitch_number": 1, "inning": 1, "inning_topbot": "Top",
+                        "pitcher": 901, "player_name": "Minimal, Pitcher", "home_team": "NYY", "away_team": "BOS",
+                        "batter": 951, "stand": "R", "p_throws": "R", "pitch_type": "FF",
+                        "pitch_name": "4-Seam Fastball", "balls": 0, "strikes": 0,
+                        "description": "swinging_strike", "events": None, "zone": 5,
+                        "release_speed": 95.0, "effective_speed": 95.5, "release_spin_rate": 2300.0,
+                        "spin_axis": 210.0, "release_pos_x": -1.5, "release_pos_y": 54.0,
+                        "release_pos_z": 6.0, "release_extension": 6.5, "arm_angle": 42.0,
+                        "pfx_x": -0.6, "pfx_z": 1.4, "plate_x": 0.0, "plate_z": 2.5,
+                        "sz_top": 3.5, "sz_bot": 1.5, "outs_when_up": 0,
+                        "on_1b": None, "on_2b": None, "on_3b": None,
+                        "bat_score": 0, "fld_score": 0, "n_thruorder_pitcher": 1,
+                        "pitcher_days_since_prev_game": 5.0, "batter_days_since_prev_game": 1.0,
+                        "age_pit": 28.0, "age_bat": 27.0,
+                        "launch_speed": None, "launch_angle": None,
+                        "estimated_woba_using_speedangle": None, "delta_run_exp": -0.06,
+                        "game_type": "R", "source_start_date": "2025-04-01",
+                        "source_end_date": "2025-04-03", "loaded_at_utc": "2025-04-04T00:00:00Z",
+                    },
+                    {
+                        "game_pk": 6002, "game_date": "2025-04-02", "game_year": 2025,
+                        "at_bat_number": 1, "pitch_number": 1, "inning": 1, "inning_topbot": "Top",
+                        "pitcher": 901, "player_name": "Minimal, Pitcher", "home_team": "NYY", "away_team": "BOS",
+                        "batter": 951, "stand": "R", "p_throws": "R", "pitch_type": "SL",
+                        "pitch_name": "Slider", "balls": 0, "strikes": 1,
+                        "description": "hit_into_play", "events": "home_run", "zone": 14,
+                        "release_speed": 85.0, "effective_speed": 85.2, "release_spin_rate": 2500.0,
+                        "spin_axis": 70.0, "release_pos_x": -1.4, "release_pos_y": 54.0,
+                        "release_pos_z": 6.0, "release_extension": 6.5, "arm_angle": 41.0,
+                        "pfx_x": 0.4, "pfx_z": 0.1, "plate_x": 0.9, "plate_z": 2.4,
+                        "sz_top": 3.5, "sz_bot": 1.5, "outs_when_up": 0,
+                        "on_1b": None, "on_2b": None, "on_3b": None,
+                        "bat_score": 0, "fld_score": 0, "n_thruorder_pitcher": 1,
+                        "pitcher_days_since_prev_game": 1.0, "batter_days_since_prev_game": 1.0,
+                        "age_pit": 28.0, "age_bat": 27.0,
+                        "launch_speed": 103.0, "launch_angle": 28.0,
+                        "estimated_woba_using_speedangle": 0.85, "delta_run_exp": 1.35,
+                        "game_type": "R", "source_start_date": "2025-04-01",
+                        "source_end_date": "2025-04-03", "loaded_at_utc": "2025-04-04T00:00:00Z",
+                    },
+                ]
+            )
+            statcast_df.to_parquet(raw_dir / "statcast_2025-04-01_2025-04-03.parquet", index=False)
+
+            context_df = pd.DataFrame(
+                [
+                    {
+                        "game_pk": 6001, "official_date": "2025-04-01", "game_status": "Final",
+                        "game_datetime_utc": "2025-04-01T23:00:00Z",
+                        "game_datetime_local": "2025-04-01T19:00:00-04:00",
+                        "local_start_hour": 19.0, "local_day_of_week": 2, "local_month": 4,
+                        "weekend_flag": 0, "day_night": "night", "venue_id": 1,
+                        "venue_name": "Test Park", "temperature_f": 70.0,
+                        "weather_condition": "Clear", "wind_speed_mph": 8.0,
+                        "wind_direction": "Out to CF", "wind_out_flag": 1,
+                        "wind_in_flag": 0, "crosswind_flag": 0, "indoor_flag": 0,
+                        "source_url": "https://example.test/context",
+                        "source_start_date": "2025-04-01", "source_end_date": "2025-04-03",
+                        "loaded_at_utc": "2025-04-04T00:00:00Z",
+                    },
+                    {
+                        "game_pk": 6002, "official_date": "2025-04-02", "game_status": "Final",
+                        "game_datetime_utc": "2025-04-02T23:00:00Z",
+                        "game_datetime_local": "2025-04-02T19:00:00-04:00",
+                        "local_start_hour": 19.0, "local_day_of_week": 3, "local_month": 4,
+                        "weekend_flag": 0, "day_night": "night", "venue_id": 1,
+                        "venue_name": "Test Park", "temperature_f": 68.0,
+                        "weather_condition": "Clear", "wind_speed_mph": 7.0,
+                        "wind_direction": "Out to CF", "wind_out_flag": 1,
+                        "wind_in_flag": 0, "crosswind_flag": 0, "indoor_flag": 0,
+                        "source_url": "https://example.test/context",
+                        "source_start_date": "2025-04-01", "source_end_date": "2025-04-03",
+                        "loaded_at_utc": "2025-04-04T00:00:00Z",
+                    },
+                ]
+            )
+            context_df.to_parquet(context_dir / "game_context_2025-04-01_2025-04-03.parquet", index=False)
+
+            venue_df = pd.DataFrame(
+                [
+                    {
+                        "venue_id": 1, "venue_name": "Test Park", "city": "New York",
+                        "state": "NY", "country": "USA", "latitude": 40.7, "longitude": -74.0,
+                        "azimuth_angle": 0.0, "elevation_ft": 50.0,
+                        "time_zone_id": "America/New_York", "roof_type": "Open",
+                        "turf_type": "Grass", "source_url": "https://example.test/venues",
+                        "loaded_at_utc": "2025-04-04T00:00:00Z",
+                    }
+                ]
+            )
+            venue_df.to_parquet(venue_path, index=False)
+
+            config = {
+                "season": 2025,
+                "sample": {"start_date": "2025-04-01", "end_date": "2025-04-03", "chunk_days": 3},
+                "paths": {
+                    "database": str(db_path),
+                    "raw_dir": str(raw_dir),
+                    "game_context_dir": str(context_dir),
+                    "venue_reference": str(venue_path),
+                },
+            }
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+
+            with patch("sys.argv", ["build_database", "--config", str(config_path), "--mode", "sample"]), redirect_stdout(io.StringIO()):
+                build_database.main()
+
+            con = duckdb.connect(str(db_path), read_only=True)
+            self.addCleanup(con.close)
+
+            rows = con.execute(
+                """
+                SELECT
+                    pitch_id, bat_speed, hc_x, woba_value, spray_angle_deg,
+                    spray_angle_batter_rel, pull_air_flag, fast_swing_flag,
+                    squared_up_flag, blast_flag, home_run_flag
+                FROM silver.fact_pitch
+                ORDER BY pitch_id
+                """
+            ).fetchall()
+            self.assertEqual(len(rows), 2)
+            # First pitch (whiff): all tracking/spray/HR flags NULL
+            self.assertEqual(rows[0][1:], (None,) * 10)
+            # Second pitch (HR batted ball): tracking/spray flags NULL, home_run_flag = 1
+            self.assertEqual(rows[1][1:10], (None,) * 9)
+            self.assertEqual(rows[1][10], 1)
+
+            for name, query, expected in CHECKS:
+                observed = con.execute(query).fetchone()[0]
+                self.assertEqual(observed, expected, f"Minimal fixture check failed: {name}")
+
+    def test_pitcher_training_tables_and_forbidden_list_exclude_all_16_hitter_columns(self):
+        from src.train_whiff_model import FORBIDDEN_LEAKAGE_COLUMNS, assert_feature_contract
+
+        hitter_16_columns = {
+            "bat_speed", "swing_length", "attack_angle", "attack_direction",
+            "swing_path_tilt", "hc_x", "hc_y", "woba_value", "woba_denom",
+            "spray_angle_deg", "spray_angle_batter_rel", "pull_air_flag",
+            "fast_swing_flag", "squared_up_flag", "blast_flag", "home_run_flag",
+        }
+        self.assertTrue(hitter_16_columns.issubset(FORBIDDEN_LEAKAGE_COLUMNS))
+        for col in sorted(hitter_16_columns):
+            with self.assertRaises(ValueError, msg=f"assert_feature_contract allowed {col}"):
+                assert_feature_contract([col])
+
+        games = [
+            {"game_pk": 7001, "game_date": "2025-04-01", "game_datetime_utc": "2025-04-01T23:00:00Z"},
+        ]
+        pitches = [
+            {
+                "game_pk": 7001, "game_date": "2025-04-01", "at_bat_number": 1, "pitch_number": 1,
+                "pitcher": 911, "batter": 961, "stand": "R", "p_throws": "R", "pitch_type": "FF",
+                "description": "hit_into_play", "events": "home_run", "launch_speed": 106.0,
+                "launch_angle": 27.0, "bat_speed": 77.0, "hc_x": 70.0, "hc_y": 100.0,
+                "woba_value": 2.0, "woba_denom": 1.0, "delta_run_exp": 1.4,
+            },
+        ]
+        con = self._build_fixture(pitches, games)
+        self.addCleanup(con.close)
+
+        for table in (
+            "gold.pitch_model_features",
+            "gold.training_pitch_whiff",
+            "gold.training_pitch_hard_hit",
+            "gold.training_pitch_run_value",
+        ):
+            cols = {row[0] for row in con.execute(f"DESCRIBE {table}").fetchall()}
+            self.assertFalse(
+                cols.intersection(hitter_16_columns),
+                f"{table} leaked hitter columns: {sorted(cols.intersection(hitter_16_columns))}",
+            )
 
 
 if __name__ == "__main__":

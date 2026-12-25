@@ -173,6 +173,20 @@ WITH cleaned AS (
         CAST(launch_angle AS DOUBLE) AS launch_angle,
         CAST(estimated_woba_using_speedangle AS DOUBLE) AS estimated_woba,
         CAST(delta_run_exp AS DOUBLE) AS delta_run_exp,
+        CAST(bat_speed AS DOUBLE) AS bat_speed,
+        CAST(swing_length AS DOUBLE) AS swing_length,
+        CAST(attack_angle AS DOUBLE) AS attack_angle,
+        CAST(attack_direction AS DOUBLE) AS attack_direction,
+        CAST(swing_path_tilt AS DOUBLE) AS swing_path_tilt,
+        CAST(hc_x AS DOUBLE) AS hc_x,
+        CAST(hc_y AS DOUBLE) AS hc_y,
+        CAST(woba_value AS DOUBLE) AS woba_value,
+        CAST(woba_denom AS DOUBLE) AS woba_denom,
+        CASE
+            WHEN hc_x IS NOT NULL AND hc_y IS NOT NULL
+                THEN DEGREES(ATAN2(CAST(hc_x AS DOUBLE) - 125.42, 198.27 - CAST(hc_y AS DOUBLE)))
+            ELSE NULL
+        END AS spray_angle_deg,
         CAST(home_team AS VARCHAR) AS home_team,
         CAST(away_team AS VARCHAR) AS away_team,
         CAST(game_type AS VARCHAR) AS game_type,
@@ -192,7 +206,60 @@ WITH cleaned AS (
       AND game_pk IS NOT NULL
       AND at_bat_number IS NOT NULL
       AND pitch_number IS NOT NULL
+),
+enriched AS (
+    SELECT
+        cleaned.*,
+        -- Batter-relative spray angle: flips sign for RHB so positive is pulled
+        -- and negative is opposite field for both RHB and LHB.
+        CASE
+            WHEN spray_angle_deg IS NULL THEN NULL
+            WHEN batter_stand = 'R' THEN -spray_angle_deg
+            WHEN batter_stand = 'L' THEN spray_angle_deg
+            ELSE NULL
+        END AS spray_angle_batter_rel,
+        CASE
+            WHEN bat_speed IS NULL THEN NULL
+            WHEN bat_speed >= 75.0 THEN 1
+            ELSE 0
+        END AS fast_swing_flag,
+        CASE
+            WHEN batted_ball_flag = 1
+             AND launch_speed IS NOT NULL
+             AND bat_speed IS NOT NULL
+             AND release_speed IS NOT NULL
+             AND (1.23 * bat_speed + 0.2116 * release_speed) > 0
+                THEN CASE
+                    WHEN launch_speed >= 0.80 * (1.23 * bat_speed + 0.2116 * release_speed) THEN 1
+                    ELSE 0
+                END
+            ELSE NULL
+        END AS squared_up_flag,
+        CASE
+            WHEN batted_ball_flag = 1
+                THEN CASE WHEN plate_appearance_event = 'home_run' THEN 1 ELSE 0 END
+            ELSE NULL
+        END AS home_run_flag
+    FROM cleaned
 )
-SELECT *
-FROM cleaned
+SELECT
+    enriched.*,
+    CASE
+        WHEN batted_ball_flag = 1
+         AND hc_x IS NOT NULL
+         AND hc_y IS NOT NULL
+         AND launch_angle IS NOT NULL
+         AND batter_stand IN ('L', 'R')
+            THEN CASE
+                WHEN spray_angle_batter_rel >= 15.0 AND launch_angle BETWEEN 10.0 AND 50.0 THEN 1
+                ELSE 0
+            END
+        ELSE NULL
+    END AS pull_air_flag,
+    CASE
+        WHEN squared_up_flag IS NULL OR fast_swing_flag IS NULL THEN NULL
+        WHEN squared_up_flag = 1 AND fast_swing_flag = 1 THEN 1
+        ELSE 0
+    END AS blast_flag
+FROM enriched
 QUALIFY ROW_NUMBER() OVER (PARTITION BY pitch_id ORDER BY loaded_at_utc DESC) = 1;

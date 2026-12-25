@@ -17,6 +17,26 @@ from src.common import (
 )
 
 
+OPTIONAL_HITTER_RAW_COLUMNS = (
+    "bat_speed",
+    "swing_length",
+    "attack_angle",
+    "attack_direction",
+    "swing_path_tilt",
+    "hc_x",
+    "hc_y",
+    "woba_value",
+    "woba_denom",
+)
+
+
+def ensure_optional_bronze_columns(connection: duckdb.DuckDBPyConnection) -> None:
+    for col in OPTIONAL_HITTER_RAW_COLUMNS:
+        connection.execute(
+            f"ALTER TABLE bronze.raw_statcast ADD COLUMN IF NOT EXISTS {col} DOUBLE"
+        )
+
+
 def execute_sql_file(connection: duckdb.DuckDBPyConnection, path: Path) -> None:
     connection.execute(path.read_text(encoding="utf-8"))
 
@@ -117,6 +137,7 @@ def main() -> None:
             FROM read_parquet([{parquet_list}], union_by_name = true)
             """
         )
+        ensure_optional_bronze_columns(connection)
 
         escaped_context_paths = [str(path).replace("'", "''") for path in expected_context_files]
         context_list = ", ".join(f"'{path}'" for path in escaped_context_paths)
