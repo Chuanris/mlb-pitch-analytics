@@ -24,9 +24,11 @@ EXPECTED_DS_MANIFESTS = (
     "model_diagnostics.json",
     "start_forecast_summary.json",
     "hitter_eb_validation.json",
+    "hitter_process_summary.json",
     "policy_backtest.json",
     "causal_study.json",
 )
+HITTER_PROCESS_MAX_BYTES = 80_000
 DS_EVIDENCE_MAX_BYTES = 500_000
 
 
@@ -160,11 +162,18 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
 
     def test_ds_evidence_manifests_exist_and_stay_compact(self):
         self.assertTrue(DS_EVIDENCE_DIR.is_dir(), "evidence/ds-evaluation/ directory is missing")
+        self.assertEqual(len(EXPECTED_DS_MANIFESTS), 7)
         for filename in EXPECTED_DS_MANIFESTS:
             path = DS_EVIDENCE_DIR / filename
             self.assertTrue(path.is_file(), f"Missing DS evidence manifest: {filename}")
             size = path.stat().st_size
             self.assertGreater(size, 0, f"Empty DS evidence manifest: {filename}")
+            if filename == "hitter_process_summary.json":
+                self.assertLessEqual(
+                    size,
+                    HITTER_PROCESS_MAX_BYTES,
+                    f"{filename} size {size:,} bytes exceeds {HITTER_PROCESS_MAX_BYTES:,} bytes",
+                )
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(payload.get("schema_version"), "1.0.0")
         dir_total = sum(p.stat().st_size for p in DS_EVIDENCE_DIR.rglob("*") if p.is_file())
@@ -415,6 +424,136 @@ class PortfolioEvidenceContractTests(unittest.TestCase):
             f"{rv_did:.3f}",
         ):
             self.assertIn(token, self.portfolio)
+
+    def test_hitter_process_v2_and_conditional_eb_numeric_parity(self):
+        ds_doc = DATA_SCIENCE_GUIDE.read_text(encoding="utf-8")
+        hp = json.loads(
+            (DS_EVIDENCE_DIR / "hitter_process_summary.json").read_text(encoding="utf-8")
+        )
+        eb = json.loads(
+            (DS_EVIDENCE_DIR / "hitter_eb_validation.json").read_text(encoding="utf-8")
+        )
+        nb05_path = ROOT / "notebooks" / "05_hitter_process_evaluation.ipynb"
+        self.assertTrue(nb05_path.is_file(), "notebooks/05_hitter_process_evaluation.ipynb is missing")
+        nb05 = json.loads(nb05_path.read_text(encoding="utf-8"))
+        nb05_tldr = "".join(nb05["cells"][0]["source"])
+
+        decision = hp["decision"]
+        contact = hp["contact_ablation"]
+        power = hp["power_ablation"]
+        hr = hp["hr_ablation"]
+        weights = hp["process_plus_weights"]
+        cross = hp["cross_season_validation"]
+
+        contact_champ = contact["champion_step"]
+        contact_test = contact["steps"][contact_champ]["test"]
+        contact_boot = contact["test_bootstraps"]["bat_tracking_vs_history_log_loss"]
+
+        power_champ = power["champion_step"]
+        power_scoring = power["scoring_step"]
+        power_bt_boot = power["test_bootstraps"]["bat_tracking_vs_pitch_and_history_rmse"]
+        power_pa_boot = power["test_bootstraps"]["pull_air_vs_bat_tracking_rmse"]
+
+        hr_champ = hr["champion_step"]
+        hr_test = hr["steps"][hr_champ]["test"]
+        hr_bt_boot = hr["test_bootstraps"]["bat_tracking_vs_pitch_and_history_log_loss"]
+        hr_pa_boot = hr["test_bootstraps"]["pull_air_vs_bat_tracking_log_loss"]
+
+        woba_preds = cross["woba_2026_test"]["predictors"]
+        woba_boot = cross["woba_2026_test"]["bootstraps_spearman"]["process_plus_vs_observed_woba"]
+        hr_preds = cross["hr_per_pa_2026_test"]["predictors"]
+
+        # Exact V2 metrics required in both docs/DATA_SCIENCE.md and notebook 05 TL;DR
+        v2_shared_tokens = (
+            f"{decision['swing_prob']['test']['log_loss']:.5f}",
+            f"{decision['swing_prob']['test']['roc_auc']:.4f}",
+            f"{decision['v_swing']['test']['rmse']:.4f}",
+            f"{decision['v_take']['test']['rmse']:.4f}",
+            contact_champ,
+            f"{contact_test['log_loss']:.4f}",
+            f"{contact_test['roc_auc']:.4f}",
+            f"{contact_boot['diff']:.4f}",
+            f"{contact_boot['ci_low']:.4f}",
+            f"{contact_boot['ci_high']:.4f}",
+            power_champ,
+            power_scoring,
+            f"{power_bt_boot['diff']:.4f}",
+            f"{power_pa_boot['diff']:.5f}",
+            hr_champ,
+            f"{hr_test['log_loss']:.4f}",
+            f"{hr_test['roc_auc']:.4f}",
+            f"{hr_bt_boot['diff']:.4f}",
+            f"{hr_pa_boot['p_value']:.4f}",
+            f"{weights['decision_plus'] * 100:.1f}%",
+            f"{weights['contact_plus'] * 100:.1f}%",
+            f"{weights['power_plus'] * 100:.1f}%",
+            str(cross["n_batters"]),
+            f"{woba_preds['process_plus_2025']['spearman_rho']:.4f}",
+            f"{woba_preds['observed_2025_woba']['spearman_rho']:.4f}",
+            f"{woba_boot['diff']:.4f}",
+            f"{hr_preds['power_plus_2025']['spearman_rho']:.4f}",
+            f"{hr_preds['observed_2025_hr_per_pa']['spearman_rho']:.4f}",
+            f"{hr_preds['avg_bat_speed_2025']['spearman_rho']:.4f}",
+            "eb_conditional",
+            "naive_season",
+        )
+        for doc_name, text in (
+            ("docs/DATA_SCIENCE.md", ds_doc),
+            ("notebooks/05_hitter_process_evaluation.ipynb", nb05_tldr),
+        ):
+            for token in v2_shared_tokens:
+                self.assertIn(token, text, f"{doc_name} missing V2 hitter token {token!r}")
+
+        # Detailed 3-way Conditional EB parity in docs/DATA_SCIENCE.md
+        self.assertEqual(eb["method"], "conditional-rate-eb-v3")
+        self.assertIn(eb["method"], ds_doc)
+        self.assertIn("hitter_process_summary.json", ds_doc)
+        self.assertIn("05_hitter_process_evaluation.ipynb", ds_doc)
+        self.assertIn(f"{woba_preds['process_plus_2025']['r2']:.4f}", ds_doc)
+        for cat in eb["categories"]:
+            delta_tok = (
+                "0.0000"
+                if abs(cat["mae_delta_selected_minus_season"]) < 1e-12
+                else f"{cat['mae_delta_selected_minus_season']:+.4f}"
+            )
+            self.assertIn(
+                delta_tok,
+                ds_doc,
+                f"docs/DATA_SCIENCE.md missing EB delta {delta_tok!r} for {cat['metric']}",
+            )
+            self.assertIn(
+                f"{cat['eb_conditional_mae']:.4f}",
+                ds_doc,
+                f"docs/DATA_SCIENCE.md missing eb_conditional_mae for {cat['metric']}",
+            )
+            self.assertIn(
+                f"{cat['eb_league_mae']:.4f}",
+                ds_doc,
+                f"docs/DATA_SCIENCE.md missing eb_league_mae for {cat['metric']}",
+            )
+
+        # Cross-links & headline metrics in README.md and docs/PORTFOLIO.md
+        for doc_name, text in (("README.md", self.readme), ("docs/PORTFOLIO.md", self.portfolio)):
+            self.assertIn(
+                "notebooks/05_hitter_process_evaluation.ipynb",
+                text,
+                f"{doc_name} missing link to notebooks/05_hitter_process_evaluation.ipynb",
+            )
+            self.assertIn(
+                "evidence/ds-evaluation/hitter_process_summary.json",
+                text,
+                f"{doc_name} missing link to evidence/ds-evaluation/hitter_process_summary.json",
+            )
+            for token in (
+                f"{contact_boot['diff']:.4f}",
+                f"{contact_test['roc_auc']:.4f}",
+                f"{power_bt_boot['diff']:.4f}",
+                f"{hr_pa_boot['p_value']:.4f}",
+                f"{woba_preds['process_plus_2025']['spearman_rho']:.4f}",
+                f"{hr_preds['power_plus_2025']['spearman_rho']:.4f}",
+                eb["method"],
+            ):
+                self.assertIn(token, text, f"{doc_name} missing V2 headline token {token!r}")
 
 
 if __name__ == "__main__":

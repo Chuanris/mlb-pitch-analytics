@@ -1,6 +1,6 @@
 # Data Science Methodology and Evaluation Evidence
 
-This document records the modeling, uncertainty quantification, interpretability, decision backtesting, and quasi-experimental causal inference results in `mlb-pitch-analytics`. Every number below is sourced directly from the six versioned JSON manifests in [`evidence/ds-evaluation/`](../evidence/ds-evaluation/) (`224,740` bytes total, schema `1.0.0`) generated against the pinned regular-season dataset through `2026-09-22`.
+This document records the modeling, uncertainty quantification, interpretability, decision backtesting, and quasi-experimental causal inference results in `mlb-pitch-analytics`. Every number below is sourced directly from the seven versioned JSON manifests in [`evidence/ds-evaluation/`](../evidence/ds-evaluation/) (`279,866` bytes total, schema `1.0.0`) generated against the pinned regular-season dataset through `2026-09-22`.
 
 ## 1. Data Scope and Leakage Controls
 
@@ -31,21 +31,21 @@ Candidate feature families entered the champion only through a chronological val
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
 | Whiff `P(whiff \| swing)` | 150,947 | `smoothed_group_baseline` | 0.6289 | 0.51816 | 0.1695 | 0.0041 | — |
 | | | `logistic_regression` | 0.7206 | 0.47692 | 0.1525 | 0.0424 | -8.0% |
-| | | `hist_gradient_boosting_physics_eb_rolling` (runner-up) | 0.7994 | 0.41906 | 0.1319 | 0.0147 | -19.1% |
-| | | `lightgbm_physics_eb_rolling` (uncalibrated) | 0.8018 | 0.41763 | 0.1315 | 0.0149 | -19.4% |
-| | | **`lightgbm_physics_eb_rolling_platt_calibrated`** (champion) | **0.8018** | **0.41659** | **0.1310** | **0.0077** | **-0.10157** (`[-0.10389, -0.09950]`, -19.6%, `p < 0.001`) |
+| | | `hist_gradient_boosting_physics_eb_rolling` (runner-up) | 0.7996 | 0.41903 | 0.1319 | 0.0154 | -19.1% |
+| | | `lightgbm_physics_eb_rolling` (uncalibrated) | 0.8017 | 0.41761 | 0.1314 | 0.0145 | -19.4% |
+| | | **`lightgbm_physics_eb_rolling_platt_calibrated`** (champion) | **0.8017** | **0.41661** | **0.1310** | **0.0076** | **-0.10155** (`[-0.10388, -0.09945]`, -19.6%, `p < 0.001`) |
 | Hard-hit `P(EV >= 95 \| BBE)` | 54,819 | `smoothed_group_baseline` | 0.5738 | 0.65815 | 0.2329 | 0.0308 | — |
 | | | `logistic_regression` | 0.6377 | 0.63539 | 0.2229 | 0.0235 | -3.5% |
-| | | `hist_gradient_boosting_physics_eb_rolling` (runner-up) | 0.7169 | 0.58997 | 0.2039 | 0.0075 | -10.4% |
-| | | `lightgbm_physics_eb_rolling` (uncalibrated) | 0.7183 | 0.58906 | 0.2035 | 0.0079 | -10.5% |
-| | | **`lightgbm_physics_eb_rolling_beta_calibrated`** (champion) | **0.7183** | **0.58881** | **0.2035** | **0.0113** | **-0.06934** (`[-0.07209, -0.06663]`, -10.5%, `p < 0.001`) |
+| | | `hist_gradient_boosting_physics_eb_rolling` (runner-up) | 0.7167 | 0.59016 | 0.2040 | 0.0068 | -10.3% |
+| | | `lightgbm_physics_eb_rolling` (uncalibrated) | 0.7184 | 0.58896 | 0.2035 | 0.0084 | -10.5% |
+| | | **`lightgbm_physics_eb_rolling_beta_calibrated`** (champion) | **0.7184** | **0.58874** | **0.2035** | **0.0112** | **-0.06941** (`[-0.07220, -0.06660]`, -10.5%, `p < 0.001`) |
 
 ### Ablation, Calibration, and Honest Limits
 
 - **Physics ablation (test set, `1,069` games):** Adding pitch-physics features to `HistGradientBoosting` lowered test log loss by **-0.00444** (`95% CI [-0.00496, -0.00396], p < 0.001`) for whiff and **-0.00410** (`95% CI [-0.00498, -0.00327], p < 0.001`) for hard-hit.
-- **EB rolling ablation (null on HGB alone):** Adding EB-shrunk rolling rates on top of `HistGradientBoosting + physics` produced a non-significant test log-loss shift (**-0.00012**, `95% CI [-0.00037, +0.00015], p = 0.404` for whiff; **-0.00040**, `p = 0.178` for hard-hit). The validation parsimony gate rejected `hist_gradient_boosting_physics_eb_rolling` over `hist_gradient_boosting_physics` for both targets, while switching to `lightgbm_physics_eb_rolling` produced a significant gain over HGB (**-0.00143**, `95% CI [-0.00176, -0.00112], p < 0.001` for whiff; **-0.00090**, `95% CI [-0.00153, -0.00031], p < 0.001` for hard-hit).
-- **Calibrated champion vs. runner-up (test set):** The calibrated LightGBM champions beat `hist_gradient_boosting_physics_eb_rolling` by **-0.00247** (`95% CI [-0.00294, -0.00204], p < 0.001`) on whiff and **-0.00116** (`95% CI [-0.00179, -0.00058], p < 0.001`) on hard-hit.
-- **Calibration trade-off on hard-hit:** On the `2026-05-20` to `2026-06-12` validation check tail, Platt calibration cut whiff ECE from `0.0137` to `0.0062` (`p = 0.010`), carrying over cleanly to test (`0.0149 -> 0.0077`). For hard-hit, Beta calibration beat Platt and Isotonic on the validation check tail (ECE `0.0109 -> 0.0074`, log loss `0.59701 -> 0.59667`, `p = 0.150`) and reduced untouched test log loss (`0.58906 -> 0.58881`), but untouched test ECE rose from `0.0079` to `0.0113` as the league-wide observed hard-hit rate dipped from `39.6%` in spring validation to `38.0%` in summer test.
+- **EB rolling ablation (null on HGB alone):** Adding EB-shrunk rolling rates on top of `HistGradientBoosting + physics` produced a non-significant test log-loss shift (**-0.00012**, `95% CI [-0.00037, +0.00015], p = 0.404` for whiff; **-0.00040**, `p = 0.178` for hard-hit). The validation parsimony gate rejected `hist_gradient_boosting_physics_eb_rolling` over `hist_gradient_boosting_physics` for both targets, while switching to `lightgbm_physics_eb_rolling` produced a significant gain over HGB (**-0.00142** on whiff and **-0.00120** on hard-hit, `p < 0.001`).
+- **Calibrated champion vs. runner-up (test set):** The calibrated LightGBM champions beat `hist_gradient_boosting_physics_eb_rolling` by **-0.00242** (`95% CI [-0.00289, -0.00198], p < 0.001`) on whiff and **-0.00142** (`95% CI [-0.00194, -0.00085], p < 0.001`) on hard-hit.
+- **Calibration trade-off on hard-hit:** Platt calibration cut whiff test ECE from `0.0145` to `0.0076`. For hard-hit, Beta calibration reduced untouched test log loss (`0.58896 -> 0.58874`), but untouched test ECE rose from `0.0084` to `0.0112` as the league-wide observed hard-hit rate dipped from `39.6%` in spring validation to `38.0%` in summer test.
 - **2025 pitcher-grouped 5-fold OOF:** Whiff OOF (`339,082` swings) achieved ROC AUC `0.7971`, log loss `0.42159`, ECE `0.0045`; hard-hit OOF (`124,452` batted balls) achieved ROC AUC `0.7173`, log loss `0.60068`, ECE `0.0062`. These leak-free OOF predictions feed both downstream start forecasting and the 2025→2026 Draft Board backtest.
 
 ---
@@ -59,11 +59,11 @@ Three separate models predict per-pitch `delta_run_exp` (negative favors the pit
 | Model | Feature scope | Selected family | Test RMSE | Test R² | RMSE delta vs. constant mean (95% game-clustered CI) |
 | --- | --- | --- | ---: | ---: | --- |
 | Constant mean baseline | 2025 training mean (`-0.000328`) | Baseline | 0.222850 | -0.000002 | — |
-| **Stuff+** | Pure pitch physics, release geometry, fastball differentials (zero location/count) | `hist_gradient_boosting` | **0.222776** | 0.000660 | **-0.000074** (`[-0.000101, -0.000052], p < 0.001`) |
+| **Stuff+** | Pure pitch physics, release geometry, fastball differentials (zero location/count) | `hist_gradient_boosting` | **0.222775** | 0.000676 | **-0.000076** (`[-0.000102, -0.000053], p < 0.001`) |
 | **Location+** | Pitch type, zone coordinates, count state, batter handedness | `lightgbm` | **0.219271** | 0.031858 | **-0.003579** (`[-0.003730, -0.003431], p < 0.001`) |
-| **Pitching+** | Combined physics + location + sequencing | `hist_gradient_boosting` | **0.219119** | 0.033202 | **-0.003731** (`[-0.003878, -0.003579], p < 0.001`) |
+| **Pitching+** | Combined physics + location + sequencing | `hist_gradient_boosting` | **0.219107** | 0.033307 | **-0.003743** (`[-0.003890, -0.003596], p < 0.001`) |
 
-- **Incremental value:** Pitching+ significantly improves RMSE over both Stuff+ (`-0.003657, p < 0.001`) and Location+ (`-0.000152, 95% CI [-0.000205, -0.000104], p < 0.001`).
+- **Incremental value:** Pitching+ significantly improves RMSE over both Stuff+ (`-0.003667, p < 0.001`) and Location+ (`-0.000164, 95% CI [-0.000217, -0.000111], p < 0.001`).
 - **Plus scaling:** Standardized strictly against 2025 pitcher-grouped 5-fold OOF mean and standard deviation via `100 - 10 * (pred - ref_mean) / ref_std` so higher scores denote better run prevention without post-2025 data leakage.
 - **Test-period leader (`>= 300` test pitches):** Chris Sale (`ATL`, `1,031` pitches: Stuff+ `111.5`, Location+ `101.6`, Pitching+ `102.6`).
 - **Honest variance limit:** Single-pitch `delta_run_exp` is dominated by batted-ball outcomes and count leverage, so pitch-level R² (`0.07%` for Stuff+, `3.32%` for Pitching+) is expectedly small; predictive stability emerges after aggregating across hundreds of pitches per pitcher.
@@ -111,30 +111,63 @@ Source manifest: [`evidence/ds-evaluation/start_forecast_summary.json`](../evide
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `league_mean` | 2.018 | 2.518 | 1.413 | 81.6% | 6.000 | 6.000 | +0.155 (`[+0.119, +0.192]`) |
 | `recent_starts` (baseline) | 1.863 | 2.318 | 1.295 | 79.9% | 5.000 | 5.724 | — |
-| `workload_opponent` | 1.841 | 2.299 | 1.283 | 80.1% | 4.995 | 5.786 | -0.022 (`[-0.032, -0.012]`) |
-| `negbin_glm` | 1.792 | 2.238 | 1.245 | 79.8% | 4.791 | 5.841 | -0.070 (`[-0.094, -0.046]`, `p < 0.001`) |
-| **`gbdt_poisson_k`** (champion) | **1.788** | **2.232** | **1.241** | **80.1%** | **4.852** | **5.780** | **-0.075** (`[-0.099, -0.050]`, `p < 0.001`) |
+| `workload_opponent` | 1.841 | 2.299 | 1.283 | 80.1% | 4.995 | 5.787 | -0.022 (`[-0.032, -0.012]`) |
+| `negbin_glm` | 1.792 | 2.239 | 1.245 | 80.5% | 4.862 | 5.832 | -0.071 (`[-0.094, -0.047]`, `p < 0.001`) |
+| **`gbdt_poisson_k`** (champion) | **1.788** | **2.232** | **1.241** | **80.2%** | **4.821** | **5.793** | **-0.075** (`[-0.098, -0.050]`, `p < 0.001`) |
 
-- **Key gains:** `gbdt_poisson_k` also beats `recent_starts` on RMSE (**-0.086**, `95% CI [-0.111, -0.059], p < 0.001`) and CRPS (**-0.055**, `95% CI [-0.069, -0.040], p < 0.001`). Adaptive conformal intervals hit **80.1%** empirical test coverage at **4.852 K** mean width — **16.1% narrower** than the uncalibrated parametric Negative Binomial interval (`5.780 K`).
+- **Key gains:** `gbdt_poisson_k` beats `recent_starts` on RMSE (**-0.087**, `95% CI [-0.112, -0.060], p < 0.001`) and CRPS (**-0.054**, `95% CI [-0.069, -0.039], p < 0.001`). Adaptive conformal intervals hit **80.2%** empirical test coverage at **4.821 K** mean width, **16.8% narrower** than the uncalibrated parametric Negative Binomial interval (`5.793 K`).
 - **Scope limits:** Retrospective backtest on observed first pitchers (includes openers and injury exits); no archived probable-starter scratch replay, confirmed daily lineups, pitch limits, or game-day weather.
 
 ---
 
-## 6. Validation-Gated Empirical Bayes Hitter Projections
+## 6. Modern Hitter Modeling V2: Process+, SEAGER, Bat Tracking, and 3-Way Conditional EB
 
-Source manifest: [`evidence/ds-evaluation/hitter_eb_validation.json`](../evidence/ds-evaluation/hitter_eb_validation.json).
+Source manifests: [`evidence/ds-evaluation/hitter_process_summary.json`](../evidence/ds-evaluation/hitter_process_summary.json) and [`evidence/ds-evaluation/hitter_eb_validation.json`](../evidence/ds-evaluation/hitter_eb_validation.json) · Audit notebook: [`05_hitter_process_evaluation.ipynb`](../notebooks/05_hitter_process_evaluation.ipynb).
 
-`conditional-rate-eb-v2` replaces hardcoded shrinkage constants with Method-of-Moments Beta-Binomial / Gamma-Poisson priors tuned on two chronological validation weeks (`2026-07-22–2026-07-28; 2026-08-05–2026-08-11`), then evaluated on three untouched test weeks (`2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22`, `927` player-weeks per category), conditional on observed future PA/AB to isolate rate quality:
+### Pitch-level hitter process decomposition (`Decision+`, `Contact+`, `Power+`, and `HR`)
 
-| Category | Validation gate | Fitted `prior_n` | Recent weight | EB Test MAE | Naive Season Test MAE | MAE delta (EB - Naive) | Outcome |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `R` | Adopted (`True`) | 718.7 | 1.00 | 1.1263 | 1.1467 | **-0.0204** | Improved |
-| `RBI` | Adopted (`True`) | 231.1 | 0.25 | 1.3688 | 1.3973 | **-0.0285** | Improved |
-| `H` | Adopted (`True`) | 455.4 | 1.00 | 1.4567 | 1.4729 | **-0.0163** | Improved |
-| `SB` | **Auto-rejected (`False`)** | 60.2 | 0.00 | 0.3813 | 0.3813 | **0.0000** | Guardrail prevented prior `+0.0192` regression |
-| `HR` | Adopted (`True`) | 267.5 | 0.00 | 0.5867 | 0.5833 | **+0.0033** | Slight out-of-sample widening (honestly retained) |
+All hitter submodels use the same fixed chronological split (`709,909` training pitches in 2025, `306,135` validation pitches across `1,039` games in spring 2026, `313,857` untouched test pitches across `1,069` games from `2026-06-13` to `2026-09-03`) and paired game-clustered bootstrap tests (`n_boot = 300`, `seed = 42`).
 
-- **Honest limit:** `SB` was properly rejected by the validation gate because stolen-base intent is bimodal (speed specialists vs. zero-attempt power hitters), so shrinking toward the league mean degrades MAE. `HR` passed validation but ticked `+0.0033` MAE worse on untouched test weeks. Playing-time projection is intentionally out of scope for this conditional test.
+- **Zero-leakage feature boundary:** `Power+` (`xwOBAcon`) and `HR` models exclude 16 same-pitch outcome columns (`launch_speed`, `launch_angle`, `estimated_woba`, `spray_angle_deg`, `pull_air_flag`, `squared_up_flag`, `blast_flag`, `home_run_flag`, `delta_run_exp`, and batted-ball coordinates). Rolling batter histories (`prior_100`) are frozen strictly prior to the current game.
+- **SEAGER `Decision+` submodels (15 pitch-context features, untouched test):**
+  - `swing_prob` (`lightgbm`, `313,857` pitches): log loss **`0.46161`**, ROC AUC **`0.8622`**, Brier `0.1524`, ECE `0.0287`.
+  - `v_swing` (`lightgbm`, `150,947` swings): RMSE **`0.3056`**, R² `0.0183`.
+  - `v_take` (`hist_gradient_boosting`, `162,910` takes): RMSE **`0.0416`**, R² `0.7384`.
+
+| Component | Test rows | Step | Features | Untouched-test primary metric | Secondary metric | Delta vs. prior step (95% game-clustered CI) |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| `Contact+` (`P(contact \| swing)`) | 150,947 | `contact_pitch_only` | 15 | Log loss `0.4307` | ROC AUC `0.7862` | — |
+| | | `contact_with_history` | 18 | Log loss `0.4227` | ROC AUC `0.7945` | `-0.0081` (`[-0.0088, -0.0074]`, `p < 0.001`) |
+| | | **`contact_with_bat_tracking`** (champion) | 24 | **Log loss `0.3323`** | **ROC AUC `0.8800`** | **`-0.0904`** (`[-0.0922, -0.0883]`, `p < 0.001`) |
+| `Power+` (`xwOBAcon \| BBE`) | 54,512 | `power_pitch_and_history` | 17 | RMSE `0.3667` | R² `0.0372` | — |
+| | | **`power_plus_bat_tracking`** (`champion_step`) | 23 | **RMSE `0.3596`** | R² `0.0741` | **`-0.0071`** (`[-0.0077, -0.0064]`, `p < 0.001`) |
+| | | `power_plus_bat_tracking_and_pull_air` (`scoring_step`) | 25 | RMSE `0.3593` | R² `0.0758` | **`-0.00033`** (`[-0.00056, -0.00011]`, `p = 0.0067`) |
+| `HR` (`P(HR \| BBE)`) | 54,996 | `hr_pitch_and_history` | 17 | Log loss `0.1730` | ROC AUC `0.7149` | — |
+| | | **`hr_plus_bat_tracking`** (champion) | 23 | **Log loss `0.1512`** | **ROC AUC `0.8352`** | **`-0.0219`** (`[-0.0235, -0.0200]`, `p < 0.001`) |
+| | | `hr_plus_bat_tracking_and_pull_air` (rejected) | 25 | Log loss `0.1511` | ROC AUC `0.8355` | `-0.00007` (`[-0.00042, +0.00028]`, **`p = 0.6933`**, null) |
+
+- **Parsimony override on `Power+` (`champion_step` vs. `scoring_step`):** On spring validation (`1,039` games), adding prior Pull-Air history reduced `Power+` RMSE by `-0.00017` (`95% CI [-0.00039, +0.00004]`, `p = 0.1200`), inside the noise floor. The parsimony gate set `parsimony_override = true` and selected `power_plus_bat_tracking` as `champion_step`. Downstream leaderboard scoring retains `power_plus_bat_tracking_and_pull_air` as `scoring_step` (`0.3593` vs. `0.3596` test RMSE; `-0.00033`, `p = 0.0067`), and both are reported side by side.
+- **Null Pull-Air result on `HR`:** Bat Tracking drove a large test log-loss gain on `HR` (`-0.0219`, `p < 0.001`), whereas adding prior Pull-Air and squared-up rates produced a null shift on both validation (`p = 0.1333`) and untouched test (`-0.00007`, `p = 0.6933`).
+- **`Process+` composite and 2026 leaderboard:** Positive Ridge regression (`alpha = 10.0`) on 2025 H1→H2 batters (`n = 276`, `min PA = 150`) assigned weights **`17.1%`** `Decision+`, **`33.0%`** `Contact+`, and **`49.8%`** `Power+`. Standardized against 2025 OOF (`491` batters, `pitches >= 300`), the 2026 leaderboard (`525` qualified batters of `617` total through `2026-09-22`) ranks James Wood (`WSH`) first at `Process+` `144.9` (`Decision+` `103.5`, `Contact+` `94.7`, `Power+` `139.7`).
+
+### Cross-season validation (2025 → 2026 untouched test, `n = 262`, `min PA = 100`)
+
+- **Future `wOBA`:** `process_plus_2025` reached Spearman `rho = 0.1827` (`R² = 0.0382`) versus `observed_2025_woba` `rho = 0.1865` (`R² = 0.0381`). The paired bootstrap difference is **`-0.0038`** (`95% CI [-0.1083, +0.0996]`, `p = 0.9800`, not significant): `Process+` matches prior full-season `wOBA` without beating it over a single cross-season split.
+- **Future `HR/PA`:** `power_plus_2025` reached Spearman `rho = 0.4318` (`R² = 0.1654`) versus `observed_2025_hr_per_pa` `rho = 0.4277` (`R² = 0.1688`; delta `+0.0041`, `95% CI [-0.0913, +0.0899]`, `p = 0.9600`, not significant). Raw `avg_bat_speed_2025` reached `rho = 0.4766` (`R² = 0.2249`; delta `+0.0489`, `p = 0.3600`).
+
+### 3-way OOPSY Conditional Empirical Bayes (`conditional-rate-eb-v3`)
+
+`conditional-rate-eb-v3` runs a 3-way chronological validation gate across `naive_season`, `eb_league` (Method-of-Moments league prior), and `eb_conditional` (Ridge prior conditioned on hitter `Process+` components, `alpha = 50.0`). Priors are tuned on two validation weeks (`2026-07-22–2026-07-28; 2026-08-05–2026-08-11`) and evaluated on three untouched test weeks (`2026-08-19–2026-08-25; 2026-09-02–2026-09-08; 2026-09-16–2026-09-22`, `927` player-weeks per category), conditional on observed future PA/AB:
+
+| Category | Selected method | Fitted `prior_n` | Recent weight | Naive Season MAE | League EB MAE | Conditional EB MAE | Selected MAE delta vs. Naive | Outcome |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `R` | `eb_conditional` | 1494.0 | 1.00 | 1.1467 | 1.1263 | 1.1294 | **-0.0173** | Improved (`eb_conditional` adopted) |
+| `HR` | `eb_conditional` | 1500.0 | 0.50 | 0.5833 | 0.5867 | 0.5804 | **-0.0030** | Improved (reversed league-EB `+0.0033` regression) |
+| `RBI` | `eb_conditional` | 529.1 | 0.00 | 1.3973 | 1.3688 | 1.3681 | **-0.0292** | Improved (`eb_conditional` adopted) |
+| `SB` | **`naive_season`** | 60.2 | 0.00 | 0.3813 | 0.3915 | 0.3926 | **0.0000** | Rejected both EB variants (bimodal speed skill) |
+| `H` | `eb_conditional` | 1500.0 | 1.00 | 1.4729 | 1.4567 | 1.4480 | **-0.0249** | Improved (`eb_conditional` adopted) |
+
+- **Explicit limits:** `SB` rejected both `eb_league` (`0.3915`) and `eb_conditional` (`0.3926`) and retained `naive_season` (`0.3813`) because sprint speed and stolen-base intent are not driven by swing mechanics. On `R`, `eb_conditional` won the validation gate and beat `naive_season` on test (`-0.0173`), though `eb_league` had a slightly lower test MAE (`1.1263` vs. `1.1294`). Playing-time projection is out of scope for this conditional rate evaluation.
 
 ---
 
@@ -146,12 +179,12 @@ Source manifest: [`evidence/ds-evaluation/policy_backtest.json`](../evidence/ds-
 
 | Policy (`K = 5` starts/week, `65` waiver starts) | Realized K/start | K-BB% | Hard-hit allowed | Run value / 100 | K diff vs. heuristic (week-clustered 95% CI, `n = 13` weeks) |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `heuristic_stream_score` | 6.708 | 23.8% | 33.6% | -0.960 | — |
-| `naive_observed_k` | 6.923 | 23.2% | 34.6% | -0.722 | +0.215 (`[-0.431, +0.846], p = 0.486`) |
-| `model_k_forecast` (`gbdt_poisson_k`) | **7.138** | 24.6% | 35.2% | -0.936 | +0.431 (`[-0.400, +1.200], p = 0.300`) |
-| `learned_ridge_policy` (val-fit `alpha=562.34`) | **7.108** | 24.6% | 34.7% | **-1.020** | +0.400 (`[-0.431, +1.092], p = 0.306`) |
+| `heuristic_stream_score` | 6.785 | 24.0% | 33.3% | -1.040 | — |
+| `naive_observed_k` | 6.923 | 23.2% | 34.6% | -0.722 | +0.138 (`[-0.477, +0.754], p = 0.624`) |
+| `model_k_forecast` (`gbdt_poisson_k`) | **6.938** | 23.3% | 33.4% | -0.859 | +0.154 (`[-0.446, +0.800], p = 0.598`) |
+| `learned_ridge_policy` (val-fit `alpha=562.34`) | **7.077** | 24.6% | 35.6% | -0.961 | +0.292 (`[-0.539, +1.000], p = 0.450`) |
 
-- **Statistical power and trade-offs (honest reporting):** At `K = 3` (`39` starts), `model_k_forecast` beats `heuristic_stream_score` by **+1.179 K/start** (`7.615` vs. `6.436`, `95% CI [+0.410, +1.847], p < 0.001`). At `K = 5` (`65` starts), both `model_k_forecast` (`7.138 K`) and `learned_ridge_policy` (`7.108 K`) show directional gains over `heuristic_stream_score` (`6.708 K`), but week-clustered 95% CIs cross zero because only `13` test weeks exist. At `K = 10` (`130` starts), chasing strikeout volume introduces a hard-hit trade-off (`+3.1 pp, p = 0.030` for `model_k_forecast` and `+3.2 pp, p = 0.024` for `learned_ridge_policy` vs. heuristic).
+- **Statistical power and trade-offs (honest reporting):** At `K = 3` (`39` starts), `learned_ridge_policy` beats `heuristic_stream_score` by **+0.949 K/start** (`7.282` vs. `6.333`, `95% CI [+0.128, +1.846], p = 0.038`), while `model_k_forecast` shows `+0.949 K/start` (`95% CI [-0.128, +1.974], p = 0.080`). At `K = 5` (`65` starts), both `model_k_forecast` (`6.938 K`) and `learned_ridge_policy` (`7.077 K`) show directional gains over `heuristic_stream_score` (`6.785 K`), with week-clustered 95% CIs crossing zero across `13` test weeks. At `K = 10` (`130` starts), chasing strikeout volume raises hard-hit allowed (`37.6%` and `37.3%` vs. `34.3%` for heuristic).
 
 ### 2025 → 2026 Draft Board Cross-Season Backtest (`n = 321` pitchers qualified in both seasons)
 
@@ -161,9 +194,9 @@ Out of `478` pitchers qualified (`>= 500` pitches) in 2025 and `462` in 2026, `3
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | `original_draft_board` (production) | `0.40/0.25/0.20/0.15` (whiff/HH/chase/zone) | **0.522** (`[0.429, 0.602]`) | 0.563 | 0.465 | +0.889 SD | — |
 | `stability_weighted_observed` | `0.372/0.124/0.215/0.289` (2025 split-half) | 0.512 (`[0.414, 0.589]`) | 0.523 | 0.513 | +0.938 SD | -0.010 (`p = 0.586`) |
-| `oof_model_enhanced` | `0.35` xWhiff / `0.30` Stuff+ / `0.20` chase / `0.15` zone | 0.513 (`[0.421, 0.587]`) | 0.562 | 0.482 | +0.966 SD | -0.008 (`p = 0.836`) |
+| `oof_model_enhanced` | `0.35` xWhiff / `0.30` Stuff+ / `0.20` chase / `0.15` zone | 0.514 (`[0.421, 0.587]`) | 0.562 | 0.482 | +0.966 SD | -0.008 (`p = 0.856`) |
 
-- **Deliberate retention decision:** `stability_weighted_observed` improved K-BB% correlation (`+0.049, p = 0.004`) at the cost of whiff correlation (`-0.040, p = 0.008`), and neither challenger significantly changed overall `composite_2026_skill` Spearman `rho` (`p = 0.586` and `p = 0.836`). Production weights (`0.40/0.25/0.20/0.15`) were therefore retained rather than changed for noise, while all three variants are published for auditability.
+- **Deliberate retention decision:** `stability_weighted_observed` improved K-BB% correlation (`+0.049, p = 0.004`) at the cost of whiff correlation (`-0.040, p = 0.008`), and neither challenger significantly changed overall `composite_2026_skill` Spearman `rho` (`p = 0.586` and `p = 0.856`). Production weights (`0.40/0.25/0.20/0.15`) were retained rather than changed for noise, while all three variants are published for auditability.
 - **Breakout vs. regression lean cohorts (`n = 321`):** Pitchers flagged as `regression` (`n = 12`) fell **-4.66 pp** YoY in whiff rate and **-5.02 pp** in K-BB%; `breakout` pitchers (`n = 16`) rose **+0.25 pp** in whiff rate and **+0.24 pp** in K-rate (though **-0.78 pp** in K-BB%).
 
 ---
@@ -222,7 +255,8 @@ From the repository root using the pinned `2026-09-22` configuration:
 .venv/bin/python -m src.build_fantasy_pitcher_radar --config config/cloud_pinned_2026_09_22.json
 .venv/bin/python -m src.build_start_forecast --config config/cloud_pinned_2026_09_22.json
 
-# 4. Validation-gated Empirical Bayes hitter projections (with chronological evaluation export)
+# 4. Pitch-level hitter Process+ (SEAGER Decision+, Contact+, Power+, HR) & 3-way Conditional EB hitters
+.venv/bin/python -m src.train_hitter_process_model --config config/cloud_pinned_2026_09_22.json
 .venv/bin/python -m src.build_fantasy_hitters --config config/cloud_pinned_2026_09_22.json --evaluate
 
 # 5. Offline streaming policy backtest & 2025->2026 Draft Board validation
@@ -231,8 +265,9 @@ From the repository root using the pinned `2026-09-22` configuration:
 # 6. Quasi-experimental pitch-arsenal causal study (DiD + Cross-Fitted DR AIPW + refutations)
 .venv/bin/python -m src.causal_study --config config/cloud_pinned_2026_09_22.json
 
-# 7. Export compact, schema-validated manifests to evidence/ds-evaluation/ (< 500 KB)
+# 7. Export all 7 compact, schema-validated manifests to evidence/ds-evaluation/ (< 500 KB) & rebuild audit notebooks
 .venv/bin/python -m src.export_ds_evidence --config config/cloud_pinned_2026_09_22.json
+.venv/bin/python notebooks/build_hitter_process_notebook.py
 
 # 8. Verify CI numeric parity across evidence manifests, docs, and notebooks
 .venv/bin/python -m unittest tests.test_portfolio_evidence -v
